@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
 import '../services/order_service.dart';
+import '../services/socket_service.dart';
+import '../utils/order_status.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
@@ -15,17 +19,35 @@ class _OrdersScreenState extends State<OrdersScreen>
   List<Map<String, dynamic>> _activeOrders = [];
   List<Map<String, dynamic>> _historyOrders = [];
   bool _loading = true;
+  bool _refreshInFlight = false;
+  bool _reloadQueued = false;
+
+  StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
+  StreamSubscription<void>? _reconnectSub;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _load();
+    // No-op if a socket already exists; revives it if the server dropped it.
+    SocketService.instance.connect();
+
+    // Sockets aren't replayed while disconnected, so any status change or a
+    // reconnect after being offline must trigger a fresh REST reload.
+    _orderStatusSub = SocketService.instance.orderStatusChanges.listen(
+      (_) => _silentReload(),
+    );
+    _reconnectSub = SocketService.instance.onReconnected.listen(
+      (_) => _silentReload(),
+    );
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _orderStatusSub?.cancel();
+    _reconnectSub?.cancel();
     super.dispose();
   }
 
@@ -36,13 +58,45 @@ class _OrdersScreenState extends State<OrdersScreen>
         OrderService.getMyOrders(tab: 'active'),
         OrderService.getMyOrders(tab: 'history'),
       ]);
+      if (!mounted) return;
       setState(() {
         _activeOrders = active;
         _historyOrders = history;
         _loading = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() => _loading = false);
+    }
+  }
+
+  /// Reloads both tabs without the full-screen spinner, for background
+  /// triggers (socket event / reconnect). A trigger arriving mid-reload
+  /// queues exactly one more reload: the in-flight response may predate it.
+  Future<void> _silentReload() async {
+    if (_refreshInFlight) {
+      _reloadQueued = true;
+      return;
+    }
+    _refreshInFlight = true;
+    try {
+      final [active, history] = await Future.wait([
+        OrderService.getMyOrders(tab: 'active'),
+        OrderService.getMyOrders(tab: 'history'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _activeOrders = active;
+        _historyOrders = history;
+      });
+    } catch (_) {
+      // Transient error; the user can still pull-to-refresh manually.
+    } finally {
+      _refreshInFlight = false;
+      if (_reloadQueued && mounted) {
+        _reloadQueued = false;
+        _silentReload();
+      }
     }
   }
 
@@ -236,7 +290,7 @@ class _OrderCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: _statusColor(status).withOpacity(0.1),
+                color: statusColor(status).withOpacity(0.1),
                 borderRadius: const BorderRadius.only(
                   bottomLeft: Radius.circular(16),
                   bottomRight: Radius.circular(16),
@@ -245,17 +299,17 @@ class _OrderCard extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    _statusIcon(status),
+                    statusIcon(status),
                     size: 16,
-                    color: _statusColor(status),
+                    color: statusColor(status),
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    _statusLabel(status),
+                    statusLabel(status),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: _statusColor(status),
+                      color: statusColor(status),
                     ),
                   ),
                 ],
@@ -275,35 +329,6 @@ class _OrderCard extends StatelessWidget {
       ),
     );
   }
-
-  Color _statusColor(String s) {
-    if (s.contains('delivered')) return AppColors.accentGreen;
-    if (s.contains('cancelled') || s.contains('failed')) return Colors.red;
-    return AppColors.primary;
-  }
-
-  IconData _statusIcon(String s) {
-    if (s.contains('delivered')) return Icons.check_circle;
-    if (s.contains('cancelled') || s.contains('failed')) return Icons.cancel;
-    return Icons.schedule;
-  }
-
-  String _statusLabel(String s) {
-    const map = {
-      'created': 'Creado',
-      'pending_store_acceptance': 'Esperando tienda',
-      'accepted_by_store': 'Aceptado',
-      'preparing': 'Preparando',
-      'ready_for_pickup': 'Listo para recoger',
-      'rider_assigned': 'Repartidor asignado',
-      'picked_up': 'Recogido',
-      'on_the_way': 'En camino',
-      'delivered': 'Entregado',
-      'cancelled': 'Cancelado',
-      'failed_delivery': 'Falló entrega',
-    };
-    return map[s] ?? s;
-  }
 }
 
 class OrderDetailScreen extends StatefulWidget {
@@ -319,32 +344,106 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Map<String, dynamic>? _order;
   bool _loading = true;
 
+  StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
+  StreamSubscription<void>? _reconnectSub;
+
   @override
   void initState() {
     super.initState();
     _load();
+    SocketService.instance.connect();
+
+    // Socket events aren't replayed while disconnected, so both a targeted
+    // status change and a reconnect (which may have missed events) trigger
+    // a full re-fetch — rider info etc. may also have changed.
+    _orderStatusSub = SocketService.instance.orderStatusChanges.listen((event) {
+      if (event['order_id'] == widget.orderId) _load();
+    });
+    _reconnectSub = SocketService.instance.onReconnected.listen((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _orderStatusSub?.cancel();
+    _reconnectSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final order = await OrderService.getOrder(widget.orderId);
+      if (!mounted) return;
       setState(() {
         _order = order;
         _loading = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() => _loading = false);
     }
   }
 
-  int _statusStep(String status) {
-    if (status.contains('delivered')) return 3;
-    if (status.contains('on_the_way') || status.contains('picked_up')) return 2;
-    if (status.contains('preparing') ||
-        status.contains('accepted') ||
-        status.contains('ready'))
-      return 1;
-    return 0;
+  Future<void> _confirmCancelOrder() async {
+    final reasonController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Cancelar pedido?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Esta acción no se puede deshacer.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Motivo (opcional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Volver'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final reason = reasonController.text.trim();
+    final result = await OrderService.cancelOrder(
+      widget.orderId,
+      reason: reason.isEmpty ? null : reason,
+    );
+
+    if (!mounted) return;
+
+    String message;
+    if (result['success'] == true) {
+      message = 'Pedido cancelado';
+    } else {
+      final statusCode = result['statusCode'] as int?;
+      message = (statusCode == 400 || statusCode == 409)
+          ? 'El pedido ya cambió de estado'
+          : (result['message'] as String? ?? 'No se pudo cancelar el pedido');
+    }
+
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -369,7 +468,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final rider = o['rider'] as Map?;
     final eta = o['eta_minutes'] as int?;
     final status = o['status'] as String? ?? '';
-    final currentStep = _statusStep(status);
+    final isFailure = isTerminalFailure(status);
+    final currentStep = statusStep(status) ?? 0;
+    final cancellationReason =
+        (o['cancellation_reason'] ?? o['reason'] ?? o['notes']) as String?;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
@@ -391,91 +493,63 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 100),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // --- Map Placeholder ---
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Container(
-                height: 192,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE2E8F0),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  children: [
-                    // Map background placeholder
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        width: double.infinity,
-                        height: 192,
-                        color: const Color(0xFFCBD5E1),
-                        child: CustomPaint(painter: _MapGridPainter()),
-                      ),
-                    ),
-                    // Delivery icon overlay
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.delivery_dining_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // --- ETA Section ---
-            if (eta != null)
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: AppColors.primary,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // --- Map Placeholder ---
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Center(
-                  child: Column(
+                padding: const EdgeInsets.all(16),
+                child: Container(
+                  height: 192,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Stack(
                     children: [
-                      Text(
-                        'Tiempo estimado de entrega',
-                        style: TextStyle(
-                          color: AppColors.slate500,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
+                      // Map background placeholder
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: double.infinity,
+                          height: 192,
+                          color: const Color(0xFFCBD5E1),
+                          child: CustomPaint(painter: _MapGridPainter()),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$eta - ${eta + 5} min',
-                        style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.slate700,
+                      // Delivery icon overlay
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.2),
+                                blurRadius: 8,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.delivery_dining_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ],
@@ -483,57 +557,283 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
               ),
 
-            // --- Tracking Timeline ---
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-              child: Column(
-                children: [
-                  _TimelineStep(
-                    icon: Icons.check_circle,
-                    label: 'Recibido',
-                    subtitle: '12:30 PM',
-                    isCompleted: currentStep >= 0,
-                    isActive: currentStep == 0,
-                    showLine: true,
-                    lineCompleted: currentStep > 0,
+              // --- ETA Section ---
+              if (eta != null && !isFailure)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                  _TimelineStep(
-                    icon: Icons.soup_kitchen_rounded,
-                    label: 'Preparando tu pedido',
-                    subtitle: 'El restaurante está cocinando',
-                    isCompleted: currentStep >= 1,
-                    isActive: currentStep == 1,
-                    showLine: true,
-                    lineCompleted: currentStep > 1,
+                  child: Center(
+                    child: Column(
+                      children: [
+                        Text(
+                          'Tiempo estimado de entrega',
+                          style: TextStyle(
+                            color: AppColors.slate500,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '$eta - ${eta + 5} min',
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.slate700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  _TimelineStep(
-                    icon: Icons.delivery_dining_rounded,
-                    label: 'En camino',
-                    subtitle: currentStep >= 2
-                        ? 'Tu pedido está en ruta'
-                        : 'Pendiente',
-                    isCompleted: currentStep >= 2,
-                    isActive: currentStep == 2,
-                    showLine: true,
-                    lineCompleted: currentStep > 2,
-                  ),
-                  _TimelineStep(
-                    icon: Icons.inventory_2_rounded,
-                    label: 'Entregado',
-                    subtitle: currentStep >= 3 ? '¡Disfruta!' : '',
-                    isCompleted: currentStep >= 3,
-                    isActive: currentStep == 3,
-                    showLine: false,
-                    lineCompleted: false,
-                  ),
-                ],
-              ),
-            ),
+                ),
 
-            // --- Rider Card ---
-            if (rider != null)
+              // --- Tracking Timeline / Failure Banner ---
+              if (isFailure)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.red.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.cancel, color: Colors.red),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                statusLabel(status),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: Colors.red,
+                                ),
+                              ),
+                              if (cancellationReason != null &&
+                                  cancellationReason.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  cancellationReason,
+                                  style: TextStyle(
+                                    color: AppColors.slate500,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                  child: Column(
+                    children: [
+                      _TimelineStep(
+                        icon: Icons.check_circle,
+                        label: 'Recibido',
+                        subtitle: '12:30 PM',
+                        isCompleted: currentStep >= 0,
+                        isActive: currentStep == 0,
+                        showLine: true,
+                        lineCompleted: currentStep > 0,
+                      ),
+                      _TimelineStep(
+                        icon: Icons.soup_kitchen_rounded,
+                        label: 'Preparando tu pedido',
+                        subtitle: 'El restaurante está cocinando',
+                        isCompleted: currentStep >= 1,
+                        isActive: currentStep == 1,
+                        showLine: true,
+                        lineCompleted: currentStep > 1,
+                      ),
+                      _TimelineStep(
+                        icon: Icons.delivery_dining_rounded,
+                        label: 'En camino',
+                        subtitle: currentStep >= 2
+                            ? 'Tu pedido está en ruta'
+                            : 'Pendiente',
+                        isCompleted: currentStep >= 2,
+                        isActive: currentStep == 2,
+                        showLine: true,
+                        lineCompleted: currentStep > 2,
+                      ),
+                      _TimelineStep(
+                        icon: Icons.inventory_2_rounded,
+                        label: 'Entregado',
+                        subtitle: currentStep >= 3 ? '¡Disfruta!' : '',
+                        isCompleted: currentStep >= 3,
+                        isActive: currentStep == 3,
+                        showLine: false,
+                        lineCompleted: false,
+                      ),
+                    ],
+                  ),
+                ),
+
+              // --- Rider Card ---
+              if (rider != null)
+                Container(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFF1F5F9)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      // Rider photo
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFFE2E8F0),
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const CircleAvatar(
+                          radius: 26,
+                          backgroundColor: Color(0xFFCBD5E1),
+                          child: Icon(
+                            Icons.person,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'REPARTIDOR',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.slate500,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              rider['name'] as String? ?? 'Repartidor',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.slate700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    rider['plate'] as String? ?? 'ABC-1234',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.slate500,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Icon(
+                                  Icons.star,
+                                  color: Colors.orange,
+                                  size: 14,
+                                ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  '${rider['rating'] ?? 4.9}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.orange,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      // Call button
+                      Container(
+                        width: 40,
+                        height: 40,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.call,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () {},
+                        ),
+                      ),
+                      // Chat button
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: const BoxDecoration(
+                          color: AppColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.chat,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () {},
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // --- Order Summary ---
               Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                margin: const EdgeInsets.all(16),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -547,269 +847,156 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     ),
                   ],
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Rider photo
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xFFE2E8F0),
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: const CircleAvatar(
-                        radius: 26,
-                        backgroundColor: Color(0xFFCBD5E1),
-                        child: Icon(
-                          Icons.person,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'REPARTIDOR',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.slate500,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            rider['name'] as String? ?? 'Repartidor',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.slate700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  rider['plate'] as String? ?? 'ABC-1234',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.slate500,
-                                  ),
-                                ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Resumen del pedido',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: AppColors.slate700,
                               ),
-                              const SizedBox(width: 8),
-                              Icon(Icons.star, color: Colors.orange, size: 14),
-                              const SizedBox(width: 2),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              o['store_name'] as String? ?? '',
+                              style: TextStyle(
+                                color: AppColors.slate500,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.help_outline,
+                                color: AppColors.primary,
+                                size: 14,
+                              ),
+                              const SizedBox(width: 4),
                               Text(
-                                '${rider['rating'] ?? 4.9}',
-                                style: const TextStyle(
+                                'Ayuda',
+                                style: TextStyle(
+                                  color: AppColors.primary,
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.orange,
                                 ),
                               ),
                             ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    // Call button
-                    Container(
-                      width: 40,
-                      height: 40,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.call,
-                          color: AppColors.primary,
-                          size: 20,
-                        ),
-                        padding: EdgeInsets.zero,
-                        onPressed: () {},
-                      ),
-                    ),
-                    // Chat button
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.chat,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                        padding: EdgeInsets.zero,
-                        onPressed: () {},
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // --- Order Summary ---
-            Container(
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFF1F5F9)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Resumen del pedido',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: AppColors.slate700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            o['store_name'] as String? ?? '',
-                            style: TextStyle(
-                              color: AppColors.slate500,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
+                    const SizedBox(height: 16),
+                    ...items.map<Widget>(
+                      (i) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Icon(
-                              Icons.help_outline,
-                              color: AppColors.primary,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 4),
                             Text(
-                              'Ayuda',
+                              '${i['qty']}x ${i['name']}',
                               style: TextStyle(
-                                color: AppColors.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
+                                color: AppColors.slate500,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              'S/ ${(i['line_total'] as num).toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.slate700,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  ...items.map<Widget>(
-                    (i) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${i['qty']}x ${i['name']}',
-                            style: TextStyle(
-                              color: AppColors.slate500,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            'S/ ${(i['line_total'] as num).toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.slate700,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Container(
-                      width: double.infinity,
-                      height: 1,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: Color(0xFFE2E8F0),
-                            width: 1,
-                            style: BorderStyle.solid,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Container(
+                        width: double.infinity,
+                        height: 1,
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: Color(0xFFE2E8F0),
+                              width: 1,
+                              style: BorderStyle.solid,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total pagado',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: AppColors.slate700,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Total pagado',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppColors.slate700,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'S/ ${(o['total'] as num).toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                          color: AppColors.primary,
+                        Text(
+                          'S/ ${(o['total'] as num).toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                            color: AppColors.primary,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+
+              // --- Cancel button (only while the store hasn't accepted yet) ---
+              if (status == 'pending_store_acceptance')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: _confirmCancelOrder,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Cancelar pedido',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../services/auth_service.dart';
+import '../services/socket_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -25,6 +28,13 @@ class AuthProvider extends ChangeNotifier {
     _user = await AuthService.user;
     _isCheckingAuth = false;
     notifyListeners();
+
+    // Fire-and-forget: covers both session restore on app start and every
+    // successful login (all login methods call _checkAuth on success).
+    // Never blocks the auth flow if the socket server is unreachable.
+    if (_isLoggedIn) {
+      unawaited(SocketService.instance.connect());
+    }
   }
 
   void _setLoading(bool v) {
@@ -136,6 +146,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> signOut() async {
     _setLoading(false);
+    SocketService.instance.disconnect();
     await AuthService.signOut();
     _isLoggedIn = false;
     _user = null;

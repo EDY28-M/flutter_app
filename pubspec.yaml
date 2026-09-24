@@ -41,6 +41,9 @@ dependencies:
   google_fonts: ^6.2.1
   cached_network_image: ^3.4.1
   flutter_svg: ^2.0.10+1
+  # Socket.IO v3.x client targets Socket.IO server v4.7+ (app_backend runs
+  # socket.io 4.8.3), unlike v2.x which only covers up to server v4.6.
+  socket_io_client: ^3.1.6
 
 dev_dependencies:
   flutter_test:

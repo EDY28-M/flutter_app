@@ -20,7 +20,9 @@ class OrderService {
     final res = await ApiClient.get('/api/orders/$orderId', useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body);
-      return data is Map<String, dynamic> ? data : data['data'] as Map<String, dynamic>?;
+      return data is Map<String, dynamic>
+          ? data
+          : data['data'] as Map<String, dynamic>?;
     }
     return null;
   }
@@ -38,8 +40,53 @@ class OrderService {
     final res = await ApiClient.post('/api/orders', body: body, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body);
-      return data is Map<String, dynamic> ? data : (data['data'] ?? data) as Map<String, dynamic>;
+      return data is Map<String, dynamic>
+          ? data
+          : (data['data'] ?? data) as Map<String, dynamic>;
     }
     throw Exception('Error al crear pedido');
+  }
+
+  /// Cancels an order via `PATCH /api/orders/:id/cancel`. Only succeeds
+  /// while the order is still `pending_store_acceptance` on the backend.
+  ///
+  /// Returns `{'success': true, 'data': <order>}` on success, or
+  /// `{'success': false, 'statusCode': <int>, 'message': <String>}` on
+  /// failure (400 wrong status, 404 not the caller's order, 409 status
+  /// changed concurrently).
+  static Future<Map<String, dynamic>> cancelOrder(
+    String orderId, {
+    String? reason,
+  }) async {
+    final body = <String, dynamic>{
+      if (reason != null && reason.isNotEmpty) 'reason': reason,
+    };
+    final res = await ApiClient.patch(
+      '/api/orders/$orderId/cancel',
+      body: body,
+      useAuth: true,
+    );
+
+    Map<String, dynamic> json;
+    try {
+      final decoded = jsonDecode(res.body);
+      json = decoded is Map<String, dynamic> ? decoded : {};
+    } catch (_) {
+      json = {};
+    }
+
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      final data = json['data'] ?? json;
+      return {
+        'success': true,
+        'data': data is Map<String, dynamic> ? data : <String, dynamic>{},
+      };
+    }
+    return {
+      'success': false,
+      'statusCode': res.statusCode,
+      'message':
+          (json['message'] as String?) ?? 'No se pudo cancelar el pedido',
+    };
   }
 }
