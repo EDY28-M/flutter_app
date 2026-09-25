@@ -921,7 +921,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               ),
                             ),
                             Text(
-                              'S/ ${(i['line_total'] as num).toStringAsFixed(2)}',
+                              'S/ ${((i['line_total'] as num?) ?? 0).toStringAsFixed(2)}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.slate700,
@@ -959,7 +959,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           ),
                         ),
                         Text(
-                          'S/ ${(o['total'] as num).toStringAsFixed(2)}',
+                          'S/ ${((o['total'] as num?) ?? 0).toStringAsFixed(2)}',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 18,

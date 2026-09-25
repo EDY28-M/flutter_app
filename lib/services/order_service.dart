@@ -19,10 +19,14 @@ class OrderService {
   static Future<Map<String, dynamic>?> getOrder(String orderId) async {
     final res = await ApiClient.get('/api/orders/$orderId', useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body);
-      return data is Map<String, dynamic>
-          ? data
-          : data['data'] as Map<String, dynamic>?;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      // Every 2xx response from app_backend is wrapped by the global
+      // TransformInterceptor as {success, data, timestamp} — unwrap it.
+      // `decoded is Map<String, dynamic>` is true for the wrapper itself,
+      // so that check alone can't tell "already unwrapped" from "wrapped".
+      final inner = decoded['data'];
+      return inner is Map<String, dynamic> ? inner : decoded;
     }
     return null;
   }
@@ -39,10 +43,9 @@ class OrderService {
     };
     final res = await ApiClient.post('/api/orders', body: body, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body);
-      return data is Map<String, dynamic>
-          ? data
-          : (data['data'] ?? data) as Map<String, dynamic>;
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final inner = decoded['data'];
+      return inner is Map<String, dynamic> ? inner : decoded;
     }
     throw Exception('Error al crear pedido');
   }
