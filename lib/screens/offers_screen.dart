@@ -345,9 +345,12 @@ class _OfferCardState extends State<_OfferCard> {
 
                 // ── Info Section ──
                 Expanded(
-                  child: SizedBox(
-                    height:
-                        130, // Match image height for vertical alignment distribution
+                  child: ConstrainedBox(
+                    // Match image height for vertical alignment, but allow
+                    // growing past it — a 2-line product name plus the
+                    // store/price/button rows can need more than 130px,
+                    // and a fixed height there overflows at the bottom.
+                    constraints: const BoxConstraints(minHeight: 130),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
