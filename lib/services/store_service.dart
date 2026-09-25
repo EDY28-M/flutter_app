@@ -73,11 +73,16 @@ class StoreService {
 
   static Future<List<Map<String, dynamic>>> getCatalogItems(
     String storeId,
-    String branchId,
-  ) async {
-    final res = await ApiClient.get(
+    String branchId, {
+    String? categoryId,
+  }) async {
+    final query = StringBuffer(
       '/api/stores/catalog?store_id=$storeId&branch_id=$branchId',
     );
+    if (categoryId != null && categoryId.isNotEmpty) {
+      query.write('&category_id=$categoryId');
+    }
+    final res = await ApiClient.get(query.toString());
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body);
       final list = data is List ? data : (data['data'] as List? ?? []);

@@ -101,8 +101,6 @@ class _CategoryItem extends StatelessWidget {
     
     return GestureDetector(
       onTap: () {
-        // Navigate to catalog (optionally filtered, for now just show full catalog as placeholder)
-        // Ideally we would filter by this category
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -110,6 +108,8 @@ class _CategoryItem extends StatelessWidget {
               storeId: store['id'],
               branchId: store['branch_id'] ?? '',
               storeName: store['name'],
+              categoryId: category['id'] as String?,
+              categoryName: name,
             ),
           ),
         );

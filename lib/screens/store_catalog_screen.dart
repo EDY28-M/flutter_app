@@ -10,12 +10,16 @@ class StoreCatalogScreen extends StatefulWidget {
   final String storeId;
   final String branchId;
   final String storeName;
+  final String? categoryId;
+  final String? categoryName;
 
   const StoreCatalogScreen({
     super.key,
     required this.storeId,
     required this.branchId,
     required this.storeName,
+    this.categoryId,
+    this.categoryName,
   });
 
   @override
@@ -37,7 +41,11 @@ class _StoreCatalogScreenState extends State<StoreCatalogScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final items = await StoreService.getCatalogItems(widget.storeId, widget.branchId);
+      final items = await StoreService.getCatalogItems(
+        widget.storeId,
+        widget.branchId,
+        categoryId: widget.categoryId,
+      );
       final enrichedItems = items.map((item) => {
         ...item,
         'store_id': widget.storeId,
@@ -104,7 +112,7 @@ class _StoreCatalogScreenState extends State<StoreCatalogScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          widget.storeName,
+          widget.categoryName ?? widget.storeName,
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
