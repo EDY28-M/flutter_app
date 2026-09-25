@@ -854,27 +854,32 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Resumen del pedido',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: AppColors.slate700,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Resumen del pedido',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: AppColors.slate700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              o['store_name'] as String? ?? '',
-                              style: TextStyle(
-                                color: AppColors.slate500,
-                                fontSize: 12,
+                              const SizedBox(height: 2),
+                              Text(
+                                o['store_name'] as String? ?? '',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: AppColors.slate500,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -913,13 +918,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              '${i['qty']}x ${i['name']}',
-                              style: TextStyle(
-                                color: AppColors.slate500,
-                                fontSize: 14,
+                            Expanded(
+                              child: Text(
+                                '${i['qty']}x ${i['name']}',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: AppColors.slate500,
+                                  fontSize: 14,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 12),
                             Text(
                               'S/ ${((i['line_total'] as num?) ?? 0).toStringAsFixed(2)}',
                               style: const TextStyle(
