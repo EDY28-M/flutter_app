@@ -13,6 +13,52 @@ class HomeScreen extends StatefulWidget {
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 
+  // Native icon per category, bundled at `public/<key>.png` (declared as a
+  // Flutter asset in pubspec.yaml). Matched against the category's `code` by
+  // prefix, tolerant of the accent-stripped codes already in the database
+  // (e.g. `CAFETERA`, `FERRETERA`, `TECNOLOGA` — created by an uppercase+strip
+  // step that also drops accented letters).
+  static const Map<String, String> _iconAssetByCodePrefix = {
+    'boutique': 'public/boutique.png',
+    'cafeter': 'public/cafeteria.png',
+    'comida': 'public/comida.png',
+    'farmacia': 'public/farmacia.png',
+    'fastfood': 'public/fastfood.png',
+    'fast_food': 'public/fastfood.png',
+    'ferreter': 'public/ferreteria.png',
+    'licorer': 'public/licoreria.png',
+    'mascota': 'public/mascotas.png',
+    'restaurant': 'public/restaurante.png',
+    'tecnolog': 'public/tecnologia.png',
+    'tienda': 'public/tienda.png',
+  };
+
+  /// Returns the bundled icon asset path for a category `code`, or null if
+  /// this category has no matching illustration (falls back to the Material
+  /// icon theme below).
+  static String? iconAssetForCode(String categoryCode) {
+    final normalized = categoryCode
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '')
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    for (final entry in _iconAssetByCodePrefix.entries) {
+      if (normalized.contains(entry.key.replaceAll('_', ''))) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  /// Parses a `#RRGGBB` hex string (as stored in business_categories.bg_color)
+  /// into a Color, or null if missing/invalid.
+  static Color? parseHexColor(String? hex) {
+    if (hex == null) return null;
+    final cleaned = hex.trim().replaceFirst('#', '');
+    if (!RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(cleaned)) return null;
+    return Color(int.parse('FF$cleaned', radix: 16));
+  }
+
   // Dynamic Professional Theme mapping & Hash Fallback
   static Map<String, dynamic> themeForCategory(String categoryName) {
     if (categoryName.isEmpty) return _fallbackTheme('default');
@@ -221,6 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     itemBuilder: (_, i) => _CategoryChip(
                       code: cats[i]['code'] as String? ?? '',
                       name: cats[i]['name'] as String? ?? '',
+                      bgColorHex: cats[i]['bg_color'] as String?,
                       selected: false,
                       onTap: () {
                         final categoryCode = cats[i]['code'] as String;
@@ -604,12 +651,14 @@ class _Header extends StatelessWidget {
 class _CategoryChip extends StatelessWidget {
   final String code;
   final String name;
+  final String? bgColorHex;
   final bool selected;
   final VoidCallback onTap;
 
   const _CategoryChip({
     required this.code,
     required this.name,
+    this.bgColorHex,
     required this.selected,
     required this.onTap,
   });
@@ -617,10 +666,12 @@ class _CategoryChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = HomeScreen.themeForCategory(name);
-    final bgColor = theme['bg'] as Color;
-    final borderColor = theme['border'] as Color;
-    final iconColor = theme['iconColor'] as Color;
+    final customBg = HomeScreen.parseHexColor(bgColorHex);
+    final bgColor = customBg?.withOpacity(0.16) ?? theme['bg'] as Color;
+    final borderColor = customBg?.withOpacity(0.35) ?? theme['border'] as Color;
+    final iconColor = customBg ?? theme['iconColor'] as Color;
     final icon = theme['icon'] as IconData;
+    final iconAsset = HomeScreen.iconAssetForCode(code);
 
     return GestureDetector(
       onTap: onTap,
@@ -650,7 +701,13 @@ class _CategoryChip extends StatelessWidget {
                 ],
               ),
               child: Center(
-                  child: Icon(icon, color: iconColor, size: 36)),
+                child: iconAsset != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Image.asset(iconAsset, fit: BoxFit.contain),
+                      )
+                    : Icon(icon, color: iconColor, size: 36),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
