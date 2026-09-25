@@ -45,8 +45,10 @@ class StoreService {
   static Future<Map<String, dynamic>?> getStoreBySlug(String slug) async {
     final res = await ApiClient.get('/api/stores/by-slug/$slug');
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body);
-      return data is Map<String, dynamic> ? data : data['data'] as Map<String, dynamic>?;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final inner = decoded['data'];
+      return inner is Map<String, dynamic> ? inner : decoded;
     }
     return null;
   }

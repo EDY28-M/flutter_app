@@ -27,8 +27,9 @@ class AddressService {
   static Future<Map<String, dynamic>> create(Map<String, dynamic> dto) async {
     final res = await ApiClient.post('/api/addresses', body: dto, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body);
-      return data is Map<String, dynamic> ? data : (data['data'] ?? data) as Map<String, dynamic>;
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final inner = decoded['data'];
+      return inner is Map<String, dynamic> ? inner : decoded;
     }
     throw Exception(_parseError(res.body));
   }
@@ -36,8 +37,9 @@ class AddressService {
   static Future<Map<String, dynamic>> update(String id, Map<String, dynamic> dto) async {
     final res = await ApiClient.patch('/api/addresses/$id', body: dto, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body);
-      return data is Map<String, dynamic> ? data : (data['data'] ?? data) as Map<String, dynamic>;
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final inner = decoded['data'];
+      return inner is Map<String, dynamic> ? inner : decoded;
     }
     throw Exception(_parseError(res.body));
   }
