@@ -10,6 +10,9 @@ class AppTheme {
   static const Color backgroundDark = Color(0xFF221610);
   static const Color accentGreen = Color(0xFF22C55E);
 
+  /// Radio de esquina chico, usado por badges y chips compactos.
+  static const double radiusSm = 12;
+
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,

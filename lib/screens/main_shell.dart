@@ -4,6 +4,8 @@ import '../core/app_colors.dart';
 import '../providers/auth_provider.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorites_provider.dart';
+import '../providers/orders_provider.dart';
+import '../providers/shell_navigation.dart';
 import '../widgets/bottom_nav_bar.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
@@ -20,8 +22,6 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  NavItem _current = NavItem.home;
-
   @override
   void initState() {
     super.initState();
@@ -29,10 +29,27 @@ class _MainShellState extends State<MainShell> {
       context.read<CartProvider>().loadMyCarts();
       context.read<FavoritesProvider>().load();
     });
+    // Fires on every tab switch, whether it's a bottom-nav tap or a
+    // programmatic jump (e.g. checkout success), so "Pedidos" always
+    // refetches instead of showing whatever it last loaded.
+    context.read<ShellNavigation>().addListener(_onTabChanged);
+  }
+
+  @override
+  void dispose() {
+    context.read<ShellNavigation>().removeListener(_onTabChanged);
+    super.dispose();
+  }
+
+  void _onTabChanged() {
+    if (context.read<ShellNavigation>().current == NavItem.orders) {
+      context.read<OrdersProvider>().load(silent: true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final current = context.watch<ShellNavigation>().current;
     return Consumer<AuthProvider>(
       builder: (_, auth, __) {
         if (!auth.isLoggedIn) {
@@ -41,7 +58,7 @@ class _MainShellState extends State<MainShell> {
         return Scaffold(
           resizeToAvoidBottomInset: false,
           body: IndexedStack(
-            index: _current.index,
+            index: current.index,
             children: const [
               HomeScreen(),
               OrdersScreen(),
@@ -52,8 +69,9 @@ class _MainShellState extends State<MainShell> {
           ),
           bottomNavigationBar: Consumer<CartProvider>(
             builder: (_, cart, __) => BottomNavigationBar(
-              currentIndex: _current.index,
-              onTap: (i) => setState(() => _current = NavItem.values[i]),
+              currentIndex: current.index,
+              onTap: (i) =>
+                  context.read<ShellNavigation>().goTo(NavItem.values[i]),
               type: BottomNavigationBarType.fixed,
               backgroundColor: AppColors.primary,
               selectedItemColor: Colors.white,

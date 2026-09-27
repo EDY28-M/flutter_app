@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
+import '../providers/orders_provider.dart';
 import '../services/address_service.dart';
 import '../services/order_service.dart';
 import 'address_form_screen.dart';
@@ -40,17 +42,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       } catch (_) {
         def = list.isNotEmpty ? list.first : null;
       }
+      if (!mounted) return;
       setState(() {
         _addresses = list;
         _selectedAddress = def;
         _loading = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() => _loading = false);
     }
   }
 
   Future<void> _placeOrder() async {
+    if (_placing) return; // Guard against double-tap firing two orders.
+
     if (_selectedAddress == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -68,6 +74,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         cartId: widget.cart['id'] as String,
         deliveryAddressId: _selectedAddress!['id'] as String,
       );
+      if (mounted) {
+        // Refresh "Pedidos" before navigating there so it shows the new
+        // order instead of whatever it last loaded.
+        context.read<OrdersProvider>().load(silent: true);
+      }
       widget.onSuccess();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -223,12 +234,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    '${i['qty']}x ${i['name']}',
-                                    style: TextStyle(color: AppColors.slate500, fontSize: 14),
+                                  Expanded(
+                                    child: Text(
+                                      '${i['qty']}x ${i['name']}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: AppColors.slate500, fontSize: 14),
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    'S/ ${(i['line_total'] as num).toStringAsFixed(2)}',
+                                    'S/ ${((i['line_total'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.slate700,

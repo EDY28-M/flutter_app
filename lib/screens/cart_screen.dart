@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../core/app_colors.dart';
 import '../providers/cart_provider.dart';
+import '../providers/shell_navigation.dart';
+import '../widgets/bottom_nav_bar.dart';
 import 'checkout_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -273,7 +275,7 @@ class _CartScreenState extends State<CartScreen> {
     CartProvider cart,
     Map<String, dynamic> currentCart,
   ) {
-    Navigator.push(
+    Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => CheckoutScreen(
@@ -281,7 +283,10 @@ class _CartScreenState extends State<CartScreen> {
           onSuccess: () => cart.clearCurrent(),
         ),
       ),
-    ).then((_) {
+    ).then((result) {
+      if (result == true && context.mounted) {
+        context.read<ShellNavigation>().goTo(NavItem.orders);
+      }
       cart.loadMyCarts();
     });
   }

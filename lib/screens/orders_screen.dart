@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
+import '../providers/orders_provider.dart';
 import '../services/order_service.dart';
 import '../services/socket_service.dart';
 import '../utils/order_status.dart';
@@ -16,92 +18,29 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  List<Map<String, dynamic>> _activeOrders = [];
-  List<Map<String, dynamic>> _historyOrders = [];
-  bool _loading = true;
-  bool _refreshInFlight = false;
-  bool _reloadQueued = false;
-
-  StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
-  StreamSubscription<void>? _reconnectSub;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _load();
-    // No-op if a socket already exists; revives it if the server dropped it.
-    SocketService.instance.connect();
-
-    // Sockets aren't replayed while disconnected, so any status change or a
-    // reconnect after being offline must trigger a fresh REST reload.
-    _orderStatusSub = SocketService.instance.orderStatusChanges.listen(
-      (_) => _silentReload(),
-    );
-    _reconnectSub = SocketService.instance.onReconnected.listen(
-      (_) => _silentReload(),
-    );
+    // The provider is shared app-wide (see main.dart), so a previous tab
+    // visit or the checkout flow may have already loaded it — only fetch
+    // here if nothing has been loaded yet.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final provider = context.read<OrdersProvider>();
+      if (!provider.hasLoaded) provider.load();
+    });
   }
 
   @override
   void dispose() {
     _tabController.dispose();
-    _orderStatusSub?.cancel();
-    _reconnectSub?.cancel();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final [active, history] = await Future.wait([
-        OrderService.getMyOrders(tab: 'active'),
-        OrderService.getMyOrders(tab: 'history'),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _activeOrders = active;
-        _historyOrders = history;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    }
-  }
-
-  /// Reloads both tabs without the full-screen spinner, for background
-  /// triggers (socket event / reconnect). A trigger arriving mid-reload
-  /// queues exactly one more reload: the in-flight response may predate it.
-  Future<void> _silentReload() async {
-    if (_refreshInFlight) {
-      _reloadQueued = true;
-      return;
-    }
-    _refreshInFlight = true;
-    try {
-      final [active, history] = await Future.wait([
-        OrderService.getMyOrders(tab: 'active'),
-        OrderService.getMyOrders(tab: 'history'),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _activeOrders = active;
-        _historyOrders = history;
-      });
-    } catch (_) {
-      // Transient error; the user can still pull-to-refresh manually.
-    } finally {
-      _refreshInFlight = false;
-      if (_reloadQueued && mounted) {
-        _reloadQueued = false;
-        _silentReload();
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<OrdersProvider>();
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
@@ -138,15 +77,23 @@ class _OrdersScreenState extends State<OrdersScreen>
           ],
         ),
       ),
-      body: _loading
+      body: (provider.isLoading && !provider.hasLoaded)
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.primary),
             )
           : TabBarView(
               controller: _tabController,
               children: [
-                _OrdersList(orders: _activeOrders, onRefresh: _load),
-                _OrdersList(orders: _historyOrders, onRefresh: _load),
+                _OrdersList(
+                  orders: provider.active,
+                  lastError: provider.lastError,
+                  onRefresh: () => provider.load(silent: true),
+                ),
+                _OrdersList(
+                  orders: provider.history,
+                  lastError: provider.lastError,
+                  onRefresh: () => provider.load(silent: true),
+                ),
               ],
             ),
     );
@@ -155,33 +102,73 @@ class _OrdersScreenState extends State<OrdersScreen>
 
 class _OrdersList extends StatelessWidget {
   final List<Map<String, dynamic>> orders;
-  final VoidCallback onRefresh;
+  final String? lastError;
+  final Future<void> Function() onRefresh;
 
-  const _OrdersList({required this.orders, required this.onRefresh});
+  const _OrdersList({
+    required this.orders,
+    required this.lastError,
+    required this.onRefresh,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (orders.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.receipt_long_rounded,
-              size: 64,
-              color: AppColors.slate400,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No hay pedidos',
-              style: TextStyle(color: AppColors.slate500, fontSize: 16),
-            ),
-          ],
+      // Always wrapped in a RefreshIndicator + scrollable list, even when
+      // empty: a first-time customer with no orders had no way to pull to
+      // refresh before, which was a dead end once an order was placed.
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        color: AppColors.primary,
+        child: LayoutBuilder(
+          builder: (context, constraints) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        lastError != null
+                            ? Icons.cloud_off_rounded
+                            : Icons.receipt_long_rounded,
+                        size: 64,
+                        color: AppColors.slate400,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        lastError ?? 'No hay pedidos',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.slate500,
+                          fontSize: 16,
+                        ),
+                      ),
+                      if (lastError != null) ...[
+                        const SizedBox(height: 16),
+                        OutlinedButton(
+                          onPressed: onRefresh,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: const BorderSide(color: AppColors.primary),
+                          ),
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
     return RefreshIndicator(
-      onRefresh: () async => onRefresh(),
+      onRefresh: onRefresh,
       color: AppColors.primary,
       child: ListView.builder(
         padding: const EdgeInsets.all(16),
@@ -203,7 +190,7 @@ class _OrderCard extends StatelessWidget {
     final orderCode = order['order_code'] as String? ?? '';
     final storeName = order['store_name'] as String? ?? '';
     final total = (order['total'] as num?)?.toDouble() ?? 0.0;
-    final eta = order['eta_minutes'] as int?;
+    final eta = (order['eta_minutes'] as num?)?.toInt();
 
     return GestureDetector(
       onTap: () => _openOrderDetail(context),
@@ -247,6 +234,8 @@ class _OrderCard extends StatelessWidget {
                       children: [
                         Text(
                           storeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
@@ -255,6 +244,8 @@ class _OrderCard extends StatelessWidget {
                         ),
                         Text(
                           orderCode,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.slate500,
@@ -304,12 +295,16 @@ class _OrderCard extends StatelessWidget {
                     color: statusColor(status),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    statusLabel(status),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: statusColor(status),
+                  Flexible(
+                    child: Text(
+                      statusLabel(status),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: statusColor(status),
+                      ),
                     ),
                   ),
                 ],
@@ -432,6 +427,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     String message;
     if (result['success'] == true) {
       message = 'Pedido cancelado';
+      // Reflect the cancellation on the "Pedidos" list too, not just this
+      // detail screen.
+      context.read<OrdersProvider>().load(silent: true);
     } else {
       final statusCode = result['statusCode'] as int?;
       message = (statusCode == 400 || statusCode == 409)
@@ -982,8 +980,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
               ),
 
-              // --- Cancel button (only while the store hasn't accepted yet) ---
-              if (status == 'pending_store_acceptance')
+              // --- Cancel button (only until the store starts preparing) ---
+              // Orders are auto-accepted on creation, so the cancellable
+              // window is pending_store_acceptance (legacy orders) plus
+              // accepted_by_store (new orders before the merchant prepares).
+              if (status == 'pending_store_acceptance' ||
+                  status == 'accepted_by_store')
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   child: SizedBox(

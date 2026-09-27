@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/favorites_provider.dart';
+import 'providers/orders_provider.dart';
+import 'providers/shell_navigation.dart';
 import 'screens/splash_screen.dart';
 
 void main() async {
@@ -32,6 +34,15 @@ class FastGoApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => FavoritesProvider()),
+        ChangeNotifierProvider(create: (_) => ShellNavigation()),
+        ChangeNotifierProxyProvider<AuthProvider, OrdersProvider>(
+          create: (_) => OrdersProvider(),
+          update: (_, auth, orders) {
+            final provider = orders ?? OrdersProvider();
+            if (!auth.isLoggedIn) provider.clear(notify: false);
+            return provider;
+          },
+        ),
       ],
       child: MaterialApp(
         title: 'FastGo',

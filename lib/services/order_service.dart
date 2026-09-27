@@ -4,6 +4,21 @@ import 'api_client.dart';
 class OrderService {
   OrderService._();
 
+  /// Pulls the server `message` out of an error body, falling back to
+  /// [fallback] when the body isn't JSON or doesn't carry one.
+  static String _extractErrorMessage(String body, String fallback) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final message = decoded['message'];
+        if (message is String && message.trim().isNotEmpty) return message;
+      }
+    } catch (_) {
+      // Not JSON; use the fallback below.
+    }
+    return fallback;
+  }
+
   static Future<List<Map<String, dynamic>>> getMyOrders({
     String tab = 'active',
   }) async {
@@ -13,7 +28,12 @@ class OrderService {
       final list = data is List ? data : (data['data'] as List? ?? []);
       return List<Map<String, dynamic>>.from(list);
     }
-    return [];
+    // Surface failures instead of silently returning an empty list, so
+    // callers (OrdersProvider) can show an error state instead of a
+    // permanently empty "no orders" screen.
+    throw Exception(
+      _extractErrorMessage(res.body, 'No se pudieron cargar tus pedidos'),
+    );
   }
 
   static Future<Map<String, dynamic>?> getOrder(String orderId) async {
@@ -47,7 +67,7 @@ class OrderService {
       final inner = decoded['data'];
       return inner is Map<String, dynamic> ? inner : decoded;
     }
-    throw Exception('Error al crear pedido');
+    throw Exception(_extractErrorMessage(res.body, 'Error al crear pedido'));
   }
 
   /// Cancels an order via `PATCH /api/orders/:id/cancel`. Only succeeds
