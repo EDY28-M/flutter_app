@@ -86,10 +86,7 @@ class _MainShellState extends State<MainShell> {
         children: [
           for (var i = 0; i < _tabs.length; i++)
             _visitedTabs.contains(i)
-                ? TickerMode(
-                    enabled: current.index == i,
-                    child: _tabs[i],
-                  )
+                ? TickerMode(enabled: current.index == i, child: _tabs[i])
                 : const SizedBox.shrink(),
         ],
       ),

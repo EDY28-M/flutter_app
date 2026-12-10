@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
 import 'phone_login_screen.dart';
+import 'rider/rider_login_screen.dart';
 import 'email_login_screen.dart';
 
 class _AppColors {
@@ -28,11 +29,7 @@ class WelcomeScreen extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              _AppColors.peach,
-              _AppColors.cream,
-              _AppColors.cream,
-            ],
+            colors: [_AppColors.peach, _AppColors.cream, _AppColors.cream],
           ),
         ),
         child: Stack(
@@ -196,12 +193,22 @@ class WelcomeScreen extends StatelessWidget {
             RichText(
               textAlign: TextAlign.center,
               text: TextSpan(
-                style: FastGoType.publicSans(color: const Color(0xFF241B17), fontSize: 36, fontWeight: FontWeight.bold, height: 1.2, letterSpacing: -0.5),
+                style: FastGoType.publicSans(
+                  color: const Color(0xFF241B17),
+                  fontSize: 36,
+                  fontWeight: FontWeight.bold,
+                  height: 1.2,
+                  letterSpacing: -0.5,
+                ),
                 children: [
                   const TextSpan(text: 'Obtén envíos '),
                   TextSpan(
                     text: 'GRATIS',
-                    style: FastGoType.publicSans(color: _AppColors.accentText, fontSize: 36, fontWeight: FontWeight.bold),
+                    style: FastGoType.publicSans(
+                      color: _AppColors.accentText,
+                      fontSize: 36,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const TextSpan(text: ' en todo Tingo Maria'),
                 ],
@@ -211,7 +218,10 @@ class WelcomeScreen extends StatelessWidget {
             Text(
               '*Válido para usuarios nuevos en FastGo',
               textAlign: TextAlign.center,
-              style: FastGoType.publicSans(color: const Color(0xFF655A54), fontSize: 14),
+              style: FastGoType.publicSans(
+                color: const Color(0xFF655A54),
+                fontSize: 14,
+              ),
             ),
             const SizedBox(height: 24),
             _buildAuthButtons(context),
@@ -222,6 +232,27 @@ class WelcomeScreen extends StatelessWidget {
               style: FastGoType.publicSans(
                 color: const Color(0xFF655A54),
                 fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RiderLoginScreen(),
+                ),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: _AppColors.ink,
+                minimumSize: const Size(44, 44),
+              ),
+              icon: const Icon(Icons.two_wheeler_rounded, size: 20),
+              label: Text(
+                '¿Eres repartidor? Ingresa a tu consola',
+                style: FastGoType.publicSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: _AppColors.ink,
+                ),
               ),
             ),
           ],
@@ -240,24 +271,84 @@ class WelcomeScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(color: const Color(0xFFFCE8E5), borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFCE8E5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, color: Color(0xFFB3261E), size: 24),
+                    const Icon(
+                      Icons.error_outline,
+                      color: Color(0xFFB3261E),
+                      size: 24,
+                    ),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(authState.error!, style: FastGoType.publicSans(color: const Color(0xFFB3261E), fontSize: 13))),
+                    Expanded(
+                      child: Text(
+                        authState.error!,
+                        style: FastGoType.publicSans(
+                          color: const Color(0xFFB3261E),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
-            _AuthButton(label: 'Continúa con Google', leading: _GoogleLogo(), backgroundColor: Colors.white, textColor: _AppColors.ink, elevation: 8, onPressed: authState.isLoading ? null : () => _handleGoogleSignIn(context)),
+            _AuthButton(
+              label: 'Continúa con Google',
+              leading: _GoogleLogo(),
+              backgroundColor: Colors.white,
+              textColor: _AppColors.ink,
+              elevation: 8,
+              onPressed: authState.isLoading
+                  ? null
+                  : () => _handleGoogleSignIn(context),
+            ),
             const SizedBox(height: 12),
-            _AuthButton(label: 'Continúa con tu celular', leading: const Icon(Icons.phone_iphone, size: 24, color: Colors.white), backgroundColor: _AppColors.accent, textColor: Colors.white, elevation: 8, onPressed: authState.isLoading ? null : () => _navigateToPhoneLogin(context)),
+            _AuthButton(
+              label: 'Continúa con tu celular',
+              leading: const Icon(
+                Icons.phone_iphone,
+                size: 24,
+                color: Colors.white,
+              ),
+              backgroundColor: _AppColors.accent,
+              textColor: Colors.white,
+              elevation: 8,
+              onPressed: authState.isLoading
+                  ? null
+                  : () => _navigateToPhoneLogin(context),
+            ),
             const SizedBox(height: 12),
-            _AuthButton(label: 'Continúa con tu correo', leading: const Icon(Icons.mail, size: 24, color: _AppColors.ink), backgroundColor: _AppColors.white, textColor: _AppColors.ink, elevation: 8, onPressed: authState.isLoading ? null : () => _navigateToEmailLogin(context)),
+            _AuthButton(
+              label: 'Continúa con tu correo',
+              leading: const Icon(Icons.mail, size: 24, color: _AppColors.ink),
+              backgroundColor: _AppColors.white,
+              textColor: _AppColors.ink,
+              elevation: 8,
+              onPressed: authState.isLoading
+                  ? null
+                  : () => _navigateToEmailLogin(context),
+            ),
             const SizedBox(height: 12),
-            _AuthButton(label: 'Otros métodos de ingreso', leading: null, backgroundColor: const Color(0xFFFFFCF9), textColor: _AppColors.accent, border: Border.all(color: const Color(0xFFE8DED5)), elevation: 0, onPressed: authState.isLoading ? null : () => _showOtherMethods(context)),
-            if (authState.isLoading) const Padding(padding: EdgeInsets.only(top: 24), child: CircularProgressIndicator(color: _AppColors.accent)),
+            _AuthButton(
+              label: 'Otros métodos de ingreso',
+              leading: null,
+              backgroundColor: const Color(0xFFFFFCF9),
+              textColor: _AppColors.accent,
+              border: Border.all(color: const Color(0xFFE8DED5)),
+              elevation: 0,
+              onPressed: authState.isLoading
+                  ? null
+                  : () => _showOtherMethods(context),
+            ),
+            if (authState.isLoading)
+              const Padding(
+                padding: EdgeInsets.only(top: 24),
+                child: CircularProgressIndicator(color: _AppColors.accent),
+              ),
           ],
         );
       },
@@ -270,11 +361,15 @@ class WelcomeScreen extends StatelessWidget {
   }
 
   void _navigateToPhoneLogin(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PhoneLoginScreen()));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PhoneLoginScreen()));
   }
 
   void _navigateToEmailLogin(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EmailLoginScreen()));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const EmailLoginScreen()));
   }
 
   void _showOtherMethods(BuildContext context) {
@@ -283,14 +378,37 @@ class WelcomeScreen extends StatelessWidget {
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: const EdgeInsets.all(24),
-        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Otros métodos', style: FastGoType.publicSans(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text(
+              'Otros métodos',
+              style: FastGoType.publicSans(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 16),
-            ListTile(leading: const Icon(Icons.phone), title: const Text('Iniciar con celular'), onTap: () { Navigator.pop(ctx); if (context.mounted) _navigateToPhoneLogin(context); }),
-            ListTile(leading: const Icon(Icons.email), title: const Text('Iniciar con correo'), onTap: () { Navigator.pop(ctx); if (context.mounted) _navigateToEmailLogin(context); }),
+            ListTile(
+              leading: const Icon(Icons.phone),
+              title: const Text('Iniciar con celular'),
+              onTap: () {
+                Navigator.pop(ctx);
+                if (context.mounted) _navigateToPhoneLogin(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.email),
+              title: const Text('Iniciar con correo'),
+              onTap: () {
+                Navigator.pop(ctx);
+                if (context.mounted) _navigateToEmailLogin(context);
+              },
+            ),
           ],
         ),
       ),
@@ -302,7 +420,8 @@ class _PatternPainter extends CustomPainter {
   const _PatternPainter();
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFFF0A77C).withValues(alpha: 0.12);
+    final paint = Paint()
+      ..color = const Color(0xFFF0A77C).withValues(alpha: 0.12);
     const spacing = 24.0;
     for (var y = 0.0; y < size.height; y += spacing) {
       final offset = (y ~/ spacing).isOdd ? spacing * 0.5 : 0.0;
@@ -310,10 +429,23 @@ class _PatternPainter extends CustomPainter {
         canvas.drawCircle(Offset(x + offset, y), 2.5, paint);
       }
     }
-    final softPaint = Paint()..color = const Color(0xFFF0A77C).withValues(alpha: 0.08);
-    canvas.drawCircle(Offset(size.width * 0.15, size.height * 0.15), 90, softPaint);
-    canvas.drawCircle(Offset(size.width * 0.88, size.height * 0.2), 70, softPaint);
-    canvas.drawCircle(Offset(size.width * 0.5, size.height * 0.28), 110, softPaint);
+    final softPaint = Paint()
+      ..color = const Color(0xFFF0A77C).withValues(alpha: 0.08);
+    canvas.drawCircle(
+      Offset(size.width * 0.15, size.height * 0.15),
+      90,
+      softPaint,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.88, size.height * 0.2),
+      70,
+      softPaint,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.5, size.height * 0.28),
+      110,
+      softPaint,
+    );
   }
 
   @override
@@ -335,10 +467,7 @@ class _GoogleLogo extends StatelessWidget {
     return SizedBox(
       width: 20,
       height: 20,
-      child: SvgPicture.string(
-        _googleLogoSvg,
-        fit: BoxFit.contain,
-      ),
+      child: SvgPicture.string(_googleLogoSvg, fit: BoxFit.contain),
     );
   }
 }
@@ -352,7 +481,15 @@ class _AuthButton extends StatelessWidget {
   final Border? border;
   final VoidCallback? onPressed;
 
-  const _AuthButton({required this.label, this.leading, required this.backgroundColor, required this.textColor, this.elevation = 0, this.border, this.onPressed});
+  const _AuthButton({
+    required this.label,
+    this.leading,
+    required this.backgroundColor,
+    required this.textColor,
+    this.elevation = 0,
+    this.border,
+    this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +502,10 @@ class _AuthButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: border),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: border,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           height: 56,
           alignment: Alignment.center,

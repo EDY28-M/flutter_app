@@ -27,11 +27,13 @@ class CartSummaryBar extends StatelessWidget {
     final target = cart.findCart(storeId: storeId, branchId: branchId);
     if (target == null) return (count: 0, total: 0);
     final items = target['items'];
-    final count = (target['item_count'] as num?)?.toInt() ??
+    final count =
+        (target['item_count'] as num?)?.toInt() ??
         (items is List
             ? items.fold<int>(
                 0,
-                (sum, i) => sum + ((i is Map ? i['qty'] as num? : null)?.toInt() ?? 1),
+                (sum, i) =>
+                    sum + ((i is Map ? i['qty'] as num? : null)?.toInt() ?? 1),
               )
             : 0);
     return (

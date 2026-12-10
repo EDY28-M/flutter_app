@@ -49,6 +49,32 @@ class AppConfig {
     return configured.isEmpty ? _localBaseUrl : configured;
   }
 
+  /// BackendAdminweb (rider console API + uploaded media). Override with
+  /// `--dart-define=ADMIN_API_BASE_URL=...` when app_backend is tunneled
+  /// (ngrok) and the admin backend lives on another public host.
+  static String get adminApiBaseUrl {
+    const configured = String.fromEnvironment('ADMIN_API_BASE_URL');
+    if (configured.isNotEmpty) return configured;
+    return _adminOrigin(Uri.parse(apiBaseUrl)).origin;
+  }
+
+  /// Local hosts and LAN IPs run BackendAdminweb next to app_backend on port
+  /// 3001; any other host is assumed to proxy both behind one origin.
+  static Uri _adminOrigin(Uri apiUri) {
+    final isLocalOrIp =
+        apiUri.host == 'localhost' ||
+        apiUri.host == '127.0.0.1' ||
+        apiUri.host == '10.0.2.2' ||
+        RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(apiUri.host);
+    return isLocalOrIp
+        ? Uri(scheme: apiUri.scheme, host: apiUri.host, port: 3001)
+        : Uri(
+            scheme: apiUri.scheme,
+            host: apiUri.host,
+            port: apiUri.hasPort ? apiUri.port : null,
+          );
+  }
+
   /// Resolves relative `/uploads/...` paths and rewrites `localhost:3001` /
   /// `127.0.0.1:3001` media URLs using the active media origin (scheme, host,
   /// and port) so emulators, physical devices, and HTTPS/ngrok tunnels all load
@@ -58,19 +84,7 @@ class AppConfig {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
 
-    final apiUri = Uri.parse(baseUrl ?? apiBaseUrl);
-    final isLocalOrIp =
-        apiUri.host == 'localhost' ||
-        apiUri.host == '127.0.0.1' ||
-        apiUri.host == '10.0.2.2' ||
-        RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(apiUri.host);
-    final mediaOriginUri = isLocalOrIp
-        ? Uri(scheme: apiUri.scheme, host: apiUri.host, port: 3001)
-        : Uri(
-            scheme: apiUri.scheme,
-            host: apiUri.host,
-            port: apiUri.hasPort ? apiUri.port : null,
-          );
+    final mediaOriginUri = _adminOrigin(Uri.parse(baseUrl ?? apiBaseUrl));
     final mediaOrigin = mediaOriginUri.origin;
 
     if (trimmed.startsWith('/uploads/')) {

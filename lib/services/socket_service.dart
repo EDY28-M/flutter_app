@@ -4,23 +4,29 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
 
 import '../config/app_config.dart';
-import 'api_client.dart';
-import 'auth_service.dart';
+import 'api_session.dart';
 
-/// App-wide singleton that owns the Socket.IO connection to the backend and
-/// exposes order-status events as broadcast streams.
+/// Owns one Socket.IO connection for one [ApiSession] and exposes its
+/// order-status events as broadcast streams.
 ///
-/// The backend attaches Socket.IO at the server ROOT (default `/socket.io`
-/// path), not under the `/api` HTTP prefix, and joins the socket to the
-/// caller's `user_<id>` room itself based on the JWT sent in the handshake
-/// `auth` payload — this client never sends a userId/role/room.
+/// Both backends attach Socket.IO at the server ROOT (default `/socket.io`
+/// path), not under any HTTP prefix, and join the socket to the caller's
+/// rooms themselves based on the JWT sent in the handshake `auth` payload —
+/// this client never sends a userId/role/room. The rider socket therefore
+/// lands in BackendAdminweb's `riders_pool_room` automatically.
 ///
 /// Events are not replayed while disconnected, so screens must re-fetch
 /// state via REST whenever [onReconnected] fires.
 class SocketService {
-  SocketService._internal();
+  SocketService._(this._session);
 
-  static final SocketService instance = SocketService._internal();
+  /// Customer connection to app_backend.
+  static final SocketService instance = SocketService._(ApiSession.customer);
+
+  /// Rider connection to BackendAdminweb.
+  static final SocketService rider = SocketService._(ApiSession.rider);
+
+  final ApiSession _session;
   static const int _maxAuthRefreshAttempts = 3;
   static const Duration _authResetStabilityDelay = Duration(seconds: 3);
 
@@ -87,7 +93,7 @@ class SocketService {
     _refreshingAuth = true;
     _authRefreshAttempts++;
     try {
-      final refreshed = await ApiClient.refreshAccessToken();
+      final refreshed = await _session.refreshAccessToken();
       if (!refreshed || generation != _generation) return;
       unawaited(connect());
     } finally {
@@ -110,25 +116,25 @@ class SocketService {
     _connecting = true;
     final generation = _generation;
     try {
-      final token = await AuthService.accessToken;
+      final token = await _session.accessToken;
       if (token == null || token.isEmpty || generation != _generation) return;
 
-      // The socket lives at the server ROOT, not under `/api`. A path
-      // component here would be parsed by socket_io_client as a NAMESPACE
-      // (e.g. `/api`) rather than a URL path, which the server doesn't have
-      // and would fail with "Invalid namespace". Deriving the origin keeps
-      // this correct even if apiBaseUrl ever gains a path.
-      final origin = Uri.parse(AppConfig.apiBaseUrl).origin;
+      // The socket lives at the server ROOT. A path component here would be
+      // parsed by socket_io_client as a NAMESPACE (e.g. `/api`) rather than a
+      // URL path, which the server doesn't have and would fail with "Invalid
+      // namespace". Deriving the origin keeps this correct even if the base
+      // URL ever gains a path.
+      final origin = Uri.parse(_session.baseUrl).origin;
 
       final options = socket_io.OptionBuilder()
           .setTransports(['websocket'])
           .disableAutoConnect()
           // Called again on every (re)connection attempt, including the
           // first one, so the handshake always carries the CURRENT access
-          // token even if it was refreshed by ApiClient while offline.
+          // token even if the session refreshed it while offline.
           .setAuthFn((callback) {
             unawaited(
-              AuthService.accessToken.then(
+              _session.accessToken.then(
                 (currentToken) => callback({'token': currentToken ?? ''}),
               ),
             );

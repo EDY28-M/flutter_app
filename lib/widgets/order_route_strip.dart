@@ -80,11 +80,7 @@ class _OrderRouteStripState extends State<OrderRouteStrip>
         height: widget.height,
         width: double.infinity,
         child: CustomPaint(
-          painter: _RoutePainter(
-            loop: _loop,
-            fill: _fillCurve,
-            step: step,
-          ),
+          painter: _RoutePainter(loop: _loop, fill: _fillCurve, step: step),
         ),
       ),
     );
@@ -255,7 +251,10 @@ class _FastGoBlinkDotState extends State<FastGoBlinkDot>
         child: Container(
           width: 8,
           height: 8,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.color,
+          ),
         ),
       ),
     );

@@ -41,27 +41,27 @@ class _SplashScreenState extends State<SplashScreen>
       vsync: this,
     );
 
-    _fastOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _fastController, curve: Curves.easeOut),
-    );
+    _fastOpacity = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _fastController, curve: Curves.easeOut));
     _goOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _goController,
         curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
       ),
     );
-    _goSlide = Tween<Offset>(
-      begin: const Offset(0, 0.25),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _goController,
-        curve: const Interval(0.1, 1.0, curve: Curves.easeOutCubic),
-      ),
-    );
-    _outOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(
-      CurvedAnimation(parent: _outController, curve: Curves.easeIn),
-    );
+    _goSlide = Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero)
+        .animate(
+          CurvedAnimation(
+            parent: _goController,
+            curve: const Interval(0.1, 1.0, curve: Curves.easeOutCubic),
+          ),
+        );
+    _outOpacity = Tween<double>(
+      begin: 1.0,
+      end: 0.0,
+    ).animate(CurvedAnimation(parent: _outController, curve: Curves.easeIn));
 
     _fastController.forward();
     _goTimer = Timer(const Duration(milliseconds: 120), () {
@@ -105,9 +105,7 @@ class _SplashScreenState extends State<SplashScreen>
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          color: Color(0xFFFAF5EF),
-        ),
+        decoration: const BoxDecoration(color: Color(0xFFFAF5EF)),
         child: Center(
           child: FadeTransition(
             opacity: _outOpacity,

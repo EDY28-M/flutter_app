@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'core/app_navigator.dart';
 import 'core/app_theme.dart';
@@ -7,6 +8,8 @@ import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'providers/orders_provider.dart';
+import 'providers/rider_dispatch_provider.dart';
+import 'providers/rider_session_provider.dart';
 import 'providers/shell_navigation.dart';
 import 'screens/splash_screen.dart';
 import 'services/fcm_service.dart';
@@ -14,6 +17,7 @@ import 'services/fcm_service.dart';
 export 'core/app_navigator.dart' show appNavigatorKey;
 
 void main() async {
+  LucideIcons.forceCompileTimeTreeShaking();
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await FCMService.instance.initialize().timeout(const Duration(seconds: 5));
@@ -64,6 +68,18 @@ class FastGoApp extends StatelessWidget {
             return provider;
           },
         ),
+        ChangeNotifierProvider(create: (_) => RiderSessionProvider()),
+        ChangeNotifierProxyProvider<
+          RiderSessionProvider,
+          RiderDispatchProvider
+        >(
+          create: (_) => RiderDispatchProvider(),
+          update: (_, session, dispatch) {
+            final provider = dispatch ?? RiderDispatchProvider();
+            provider.bindSession(signedIn: session.isSignedIn);
+            return provider;
+          },
+        ),
         ChangeNotifierProxyProvider<AuthProvider, OrdersProvider>(
           create: (_) => OrdersProvider(),
           update: (_, auth, orders) {
@@ -73,12 +89,15 @@ class FastGoApp extends StatelessWidget {
           },
         ),
       ],
-      child: MaterialApp(
-        navigatorKey: appNavigatorKey,
-        title: 'FastGo',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        home: const SplashScreen(),
+      child: Selector<RiderSessionProvider, bool>(
+        selector: (_, rider) => rider.isSignedIn,
+        builder: (_, signedIn, _) => MaterialApp(
+          navigatorKey: appNavigatorKey,
+          title: 'FastGo',
+          debugShowCheckedModeBanner: false,
+          theme: signedIn ? AppTheme.rider() : AppTheme.light(),
+          home: const SplashScreen(),
+        ),
       ),
     );
   }

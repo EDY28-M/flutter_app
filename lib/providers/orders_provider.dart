@@ -6,9 +6,8 @@ import '../services/socket_service.dart';
 
 /// Signature of [OrderService.getMyOrders], injectable so tests can supply a
 /// fake without touching the network.
-typedef OrdersFetcher = Future<List<Map<String, dynamic>>> Function({
-  String tab,
-});
+typedef OrdersFetcher =
+    Future<List<Map<String, dynamic>>> Function({String tab});
 
 /// Holds the customer's "active" and "history" orders in one place so any
 /// screen — the bottom-nav tab, the checkout flow, a socket event — can

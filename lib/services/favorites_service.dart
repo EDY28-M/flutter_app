@@ -30,7 +30,10 @@ class FavoritesService {
   }
 
   static Future<bool> remove(String storeId) async {
-    final res = await ApiClient.delete('/api/favorites/$storeId', useAuth: true);
+    final res = await ApiClient.delete(
+      '/api/favorites/$storeId',
+      useAuth: true,
+    );
     return res.statusCode >= 200 && res.statusCode < 300;
   }
 }

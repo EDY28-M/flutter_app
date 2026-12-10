@@ -2,13 +2,12 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'api_client.dart';
+import 'api_session.dart';
 import 'store_service.dart';
 import '../config/app_config.dart';
 
 class AuthService {
   static const _storage = FlutterSecureStorage();
-  static const _keyAccessToken = 'access_token';
-  static const _keyRefreshToken = 'refresh_token';
   static const _keyUser = 'user';
 
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
@@ -17,8 +16,7 @@ class AuthService {
 
   static Map<String, dynamic>? _user;
 
-  static Future<String?> get accessToken async =>
-      await _storage.read(key: _keyAccessToken);
+  static Future<String?> get accessToken => ApiSession.customer.accessToken;
 
   static Future<Map<String, dynamic>?> get user async {
     if (_user != null) return _user;
@@ -50,11 +48,7 @@ class AuthService {
     final userData = data['user'] as Map<String, dynamic>?;
 
     if (access != null) {
-      await _storage.write(key: _keyAccessToken, value: access);
-      ApiClient.setTokens(access, refresh);
-    }
-    if (refresh != null) {
-      await _storage.write(key: _keyRefreshToken, value: refresh);
+      await ApiSession.customer.saveTokens(access, refresh);
     }
     if (userData != null) {
       _user = userData;
@@ -64,11 +58,9 @@ class AuthService {
 
   static Future<void> clearSession() async {
     _user = null;
-    ApiClient.clearTokens();
+    await ApiSession.customer.clear();
     StoreService.clearCache();
     try {
-      await _storage.delete(key: _keyAccessToken);
-      await _storage.delete(key: _keyRefreshToken);
       await _storage.delete(key: _keyUser);
     } catch (_) {}
     try {

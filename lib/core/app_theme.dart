@@ -3,6 +3,7 @@ import 'fastgo_type.dart';
 import 'fastgo_colors.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import '../widgets/fastgo_backdrop.dart';
+import '../widgets/rider/rider_type.dart';
 
 /// Corner radius tokens for the "Noche mate" redesign.
 class AppRadius {
@@ -42,7 +43,19 @@ class AppTheme {
 
   static ThemeData light() => _build(FastGoColors.light, Brightness.light);
 
-  static ThemeData _build(FastGoColors colors, Brightness brightness) {
+  static final ThemeData _riderTheme = _build(
+    FastGoColors.rider,
+    Brightness.light,
+    rider: true,
+  );
+
+  static ThemeData rider() => _riderTheme;
+
+  static ThemeData _build(
+    FastGoColors colors,
+    Brightness brightness, {
+    bool rider = false,
+  }) {
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: colors.accent,
@@ -62,6 +75,14 @@ class AppTheme {
     // Each style asks google_fonts for its own weight so no text is
     // rendered with a synthesized bold (see FastGoType).
     TextStyle display(double size, FontWeight weight, double emTracking) {
+      if (rider) {
+        return RiderType.title(
+          size,
+          weight: weight,
+          color: colors.text,
+          height: 1.15,
+        );
+      }
       final face = brightness == Brightness.dark
           ? FastGoType.display
           : FastGoType.shopDisplay;
@@ -75,6 +96,14 @@ class AppTheme {
     }
 
     TextStyle body(double size, FontWeight weight, {Color? color}) {
+      if (rider) {
+        return RiderType.text(
+          size,
+          weight: weight,
+          color: color ?? colors.text,
+          height: 1.35,
+        );
+      }
       return FastGoType.text(
         size,
         weight: weight,
@@ -132,7 +161,7 @@ class AppTheme {
       ),
       colorScheme: colorScheme,
       textTheme: textTheme,
-      fontFamily: FastGoType.bodyFamily,
+      fontFamily: rider ? null : FastGoType.bodyFamily,
       extensions: [colors],
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,

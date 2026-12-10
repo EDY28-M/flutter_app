@@ -54,7 +54,8 @@ class FCMService {
   static const String ordersChannelDescription =
       'Actualizaciones de tus pedidos en tiempo real';
 
-  static const String _deviceTokensEndpoint = '/api/notifications/device-tokens';
+  static const String _deviceTokensEndpoint =
+      '/api/notifications/device-tokens';
   static const Duration _unregisterTimeout = Duration(seconds: 4);
 
   final FlutterLocalNotificationsPlugin _localNotifications =
@@ -152,7 +153,9 @@ class FCMService {
             );
       }
 
-      _onMessageSub = FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+      _onMessageSub = FirebaseMessaging.onMessage.listen(
+        _handleForegroundMessage,
+      );
       _onMessageOpenedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(
         _handleNotificationOpen,
       );
@@ -160,12 +163,13 @@ class FCMService {
         (token) => unawaited(_handleTokenRefresh(token)),
       );
 
-      final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+      final initialMessage = await FirebaseMessaging.instance
+          .getInitialMessage();
       if (initialMessage != null) {
         await _handleNotificationOpen(initialMessage);
       } else {
-        final launchDetails =
-            await _localNotifications.getNotificationAppLaunchDetails();
+        final launchDetails = await _localNotifications
+            .getNotificationAppLaunchDetails();
         final payload = launchDetails?.notificationResponse?.payload;
         if (launchDetails?.didNotificationLaunchApp == true &&
             payload != null &&
@@ -260,7 +264,9 @@ class FCMService {
   Future<void> handleOrderDeepLink(String? orderId) => _openOrder(orderId);
 
   Future<void> _initializeLocalNotifications() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const darwinSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,

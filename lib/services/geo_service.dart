@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre/maplibre.dart';
+import '../config/app_config.dart';
 import 'api_client.dart';
+import 'api_session.dart';
 
 class _CachedRoute {
   const _CachedRoute({required this.data, required this.storedAt});
@@ -14,7 +16,12 @@ class _CachedRoute {
 class GeoService {
   static const style = String.fromEnvironment(
     'MAP_STYLE_URL',
-    defaultValue: 'https://tiles.openfreemap.org/styles/liberty',
+    defaultValue: 'https://tiles.openfreemap.org/styles/bright',
+  );
+
+  static const riderStyle = String.fromEnvironment(
+    'RIDER_MAP_STYLE_URL',
+    defaultValue: 'https://tiles.openfreemap.org/styles/positron',
   );
 
   static const int _routeCacheMaxEntries = 24;
@@ -25,7 +32,7 @@ class GeoService {
 
   @visibleForTesting
   static Future<Map<String, dynamic>> Function(Geographic from, Geographic to)?
-      debugRouteFetcher;
+  debugRouteFetcher;
 
   @visibleForTesting
   static DateTime Function()? debugClock;
@@ -111,10 +118,7 @@ class GeoService {
     return List<Map<String, dynamic>>.from(decoded['data'] as List);
   }
 
-  static Future<Map<String, dynamic>> route(
-    Geographic from,
-    Geographic to,
-  ) {
+  static Future<Map<String, dynamic>> route(Geographic from, Geographic to) {
     final cached = peekCachedRoute(from, to);
     if (cached != null) {
       return Future<Map<String, dynamic>>.value(cached);
@@ -148,8 +152,11 @@ class GeoService {
     if (fetcher != null) {
       return fetcher(from, to);
     }
-    final response = await ApiClient.post(
+    // Street routing lives on app_backend, which accepts both the customer
+    // and the rider token, so it runs as whichever identity is in use.
+    final response = await ApiSession.active.post(
       '/api/geo/routes',
+      baseUrl: AppConfig.apiBaseUrl,
       useAuth: true,
       body: {
         'origin': {'lat': from.lat, 'lng': from.lon},

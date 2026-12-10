@@ -10,12 +10,16 @@ import '../services/delivery_eta_calculator.dart';
 import '../services/geo_service.dart';
 import '../utils/order_status.dart';
 import 'fastgo_ui.dart';
+import 'map_pin_renderer.dart';
 import 'order_route_strip.dart';
 
 const Color _kNavBlue = Color(0xFF1A73E8);
 const Color _kNavShadow = Color(0x33102A43);
-const Color _kHomePinFill = Color(0xFF241B17);
+const Color _kRiderEmerald = Color(0xFF207747);
 const double _kRouteDeviationThresholdMeters = 120.0;
+// 54 steps across 1800ms yields a smooth 30fps GPU pulse while skipping
+// redundant 120Hz FFI updates on high-refresh-rate displays.
+const int _kPulseSteps = 54;
 
 class LiveOrderMap extends StatefulWidget {
   const LiveOrderMap({
@@ -29,6 +33,8 @@ class LiveOrderMap extends StatefulWidget {
     this.onExpandTap,
     this.hudBottomInset = 24,
     this.controlsTopInset = 64,
+    this.destinationLabel = MapPinRenderer.customerDestinationLabel,
+    this.mapStyleUrl = GeoService.style,
   });
 
   final Map<String, dynamic> order;
@@ -40,6 +46,10 @@ class LiveOrderMap extends StatefulWidget {
   final VoidCallback? onExpandTap;
   final double hudBottomInset;
   final double controlsTopInset;
+
+  /// Label of the drop-off pin ("Tu casa" for customers, "Cliente" for riders).
+  final String destinationLabel;
+  final String mapStyleUrl;
 
   @override
   State<LiveOrderMap> createState() => _LiveOrderMapState();
@@ -60,9 +70,20 @@ class _LiveOrderMapState extends State<LiveOrderMap>
 
   late final AnimationController _pulseController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1600),
+    duration: const Duration(milliseconds: 1800),
   );
 
+  // Drives MapLibreMap layer updates only when the rider moves or the
+  // quantized 30fps pulse step advances.
+  final ValueNotifier<int> _gpuLayerTick = ValueNotifier<int>(0);
+  int _lastPulseStep = -1;
+
+  FastGoMapPins? _pins;
+  (double, bool, String)? _pinsKey;
+  CameraUpdate? _initialCamera;
+
+  // Memoized static/low-frequency layers so MapLibre's layer differ skips
+  // untouched sources and style layers during pulse ticks.
   List<Layer>? _cachedRouteLayers;
   List<Geographic>? _cachedRouteRef;
   Geographic? _cachedRouteRider;
@@ -70,6 +91,26 @@ class _LiveOrderMapState extends State<LiveOrderMap>
   Geographic? _cachedRouteStore;
   Geographic? _cachedRouteDestination;
   FastGoColors? _cachedRouteColors;
+
+  MarkerLayer? _cachedStoreLayer;
+  Geographic? _cachedStorePoint;
+  MarkerIconBytes? _cachedStoreIcon;
+
+  MarkerLayer? _cachedDestinationLayer;
+  Geographic? _cachedDestinationPoint;
+  MarkerIconBytes? _cachedDestinationIcon;
+
+  List<Feature<Point>>? _cachedRiderFeatures;
+  Geographic? _cachedRiderFeaturePoint;
+
+  CircleLayer? _cachedRiderPulseLayer;
+  Geographic? _cachedPulsePoint;
+  int? _cachedPulseStep;
+  bool? _cachedPulseStatic;
+
+  MarkerLayer? _cachedRiderPinLayer;
+  Geographic? _cachedRiderPinPoint;
+  MarkerIconBytes? _cachedRiderPinIcon;
 
   List<Geographic> _route = const [];
   double? _routeDistanceMeters;
@@ -161,9 +202,54 @@ class _LiveOrderMapState extends State<LiveOrderMap>
   @override
   void initState() {
     super.initState();
+    _riderAnim.addListener(_onRiderAnimTick);
+    _pulseController.addListener(_onPulseTick);
     _syncRiderLocation(animate: false);
     _recomputeTelemetry(notify: true);
     unawaited(_refreshRoute());
+  }
+
+  void _onRiderAnimTick() {
+    _gpuLayerTick.value++;
+  }
+
+  void _onPulseTick() {
+    final step = (_pulseController.value * _kPulseSteps).floor();
+    if (step == _lastPulseStep) return;
+    _lastPulseStep = step;
+    _gpuLayerTick.value++;
+  }
+
+  void _syncPins() {
+    final dpr = MapPinRenderer.quantizePixelRatio(
+      MediaQuery.devicePixelRatioOf(context),
+    );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final label = widget.destinationLabel;
+    final nextKey = (dpr, isDark, label);
+    if (_pinsKey == nextKey && _pins != null) return;
+    _pinsKey = nextKey;
+
+    final cached = MapPinRenderer.peek(
+      pixelRatio: dpr,
+      isDark: isDark,
+      destinationLabel: label,
+    );
+    if (cached != null) {
+      _pins = cached;
+      return;
+    }
+
+    unawaited(
+      MapPinRenderer.load(
+        pixelRatio: dpr,
+        isDark: isDark,
+        destinationLabel: label,
+      ).then((loaded) {
+        if (!mounted || _pinsKey != nextKey) return;
+        setState(() => _pins = loaded);
+      }),
+    );
   }
 
   void _syncPulse() {
@@ -171,7 +257,8 @@ class _LiveOrderMapState extends State<LiveOrderMap>
     final shouldPulse =
         _targetRider != null &&
         !_isTerminalStatus &&
-        !AppMotion.reduceMotion(context);
+        !AppMotion.reduceMotion(context) &&
+        TickerMode.valuesOf(context).enabled;
     if (shouldPulse) {
       if (!_pulseController.isAnimating) {
         _pulseController.repeat();
@@ -183,31 +270,47 @@ class _LiveOrderMapState extends State<LiveOrderMap>
       if (_pulseController.value != 0) {
         _pulseController.value = 0;
       }
+      _lastPulseStep = -1;
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncPins();
     _syncPulse();
   }
 
   @override
   void didUpdateWidget(covariant LiveOrderMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (identical(oldWidget.order, widget.order) &&
-        oldWidget.compact == widget.compact &&
-        oldWidget.isFullscreen == widget.isFullscreen) {
+    final orderUnchanged =
+        identical(oldWidget.order, widget.order) &&
+        oldWidget.compact == widget.compact;
+    final layoutChanged =
+        oldWidget.isFullscreen != widget.isFullscreen ||
+        oldWidget.showHud != widget.showHud ||
+        (oldWidget.hudBottomInset - widget.hudBottomInset).abs() > 24.0;
+
+    if (orderUnchanged && !layoutChanged) {
       return;
     }
-    final oldStatus = '${oldWidget.order['status'] ?? ''}';
-    final statusChanged = oldStatus != _status;
-    _syncRiderLocation(animate: true);
-    _syncPulse();
-    _recomputeTelemetry(notify: true);
-    unawaited(_refreshRoute());
-    if (statusChanged && _controller != null && _lastFramedPhase != _status) {
-      _lastFramedPhase = _status;
+
+    if (!orderUnchanged) {
+      final oldStatus = '${oldWidget.order['status'] ?? ''}';
+      final statusChanged = oldStatus != _status;
+      _syncRiderLocation(animate: true);
+      _syncPulse();
+      _recomputeTelemetry(notify: true);
+      unawaited(_refreshRoute());
+      if (statusChanged && _controller != null && _lastFramedPhase != _status) {
+        _lastFramedPhase = _status;
+        unawaited(_fitBounds(animate: true));
+        return;
+      }
+    }
+
+    if (layoutChanged && _controller != null) {
       unawaited(_fitBounds(animate: true));
     }
   }
@@ -215,6 +318,9 @@ class _LiveOrderMapState extends State<LiveOrderMap>
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _riderAnim.removeListener(_onRiderAnimTick);
+    _pulseController.removeListener(_onPulseTick);
+    _gpuLayerTick.dispose();
     _riderAnim.dispose();
     _riderAnimController.dispose();
     _pulseController.dispose();
@@ -476,6 +582,9 @@ class _LiveOrderMapState extends State<LiveOrderMap>
   List<Layer> _buildRouteLayers(FastGoColors colors) {
     final layers = <Layer>[];
     final rider = _targetRider;
+    final routeColor = widget.mapStyleUrl == GeoService.riderStyle
+        ? colors.text
+        : _kNavBlue;
 
     if (_route.length >= 2) {
       final split = rider != null
@@ -518,7 +627,7 @@ class _LiveOrderMapState extends State<LiveOrderMap>
           PolylineLayer(
             id: 'delivery-route-active',
             polylines: activeFeature,
-            color: const Expression.literal(_kNavBlue),
+            color: Expression.literal(routeColor),
             width: const Expression.literal(4.8),
           ),
         );
@@ -538,7 +647,7 @@ class _LiveOrderMapState extends State<LiveOrderMap>
           polylines: [
             Feature(geometry: LineString.from([fallbackFrom, fallbackTo])),
           ],
-          color: Expression.literal(_kNavBlue.withValues(alpha: 0.45)),
+          color: Expression.literal(routeColor.withValues(alpha: 0.45)),
           width: const Expression.literal(3.5),
           dashArray: const Expression.literal([2.0, 2.0]),
         ),
@@ -548,9 +657,165 @@ class _LiveOrderMapState extends State<LiveOrderMap>
     return layers;
   }
 
+  MarkerLayer? _getStorePinLayer(Geographic? store, MarkerIconBytes? icon) {
+    if (store == null || icon == null) {
+      _cachedStoreLayer = null;
+      _cachedStorePoint = null;
+      _cachedStoreIcon = null;
+      return null;
+    }
+    if (_cachedStoreLayer != null &&
+        _cachedStorePoint == store &&
+        identical(_cachedStoreIcon, icon)) {
+      return _cachedStoreLayer!;
+    }
+    final layer = MarkerLayer(
+      id: 'store-pin',
+      points: [Feature(geometry: Point(store))],
+      icon: icon,
+      iconAnchor: const Expression.literal(IconAnchor.bottom),
+      iconAllowOverlap: const Expression.literal(true),
+      iconIgnorePlacement: const Expression.literal(true),
+    );
+    _cachedStoreLayer = layer;
+    _cachedStorePoint = store;
+    _cachedStoreIcon = icon;
+    return layer;
+  }
+
+  MarkerLayer? _getDestinationPinLayer(
+    Geographic? destination,
+    MarkerIconBytes? icon,
+  ) {
+    if (destination == null || icon == null) {
+      _cachedDestinationLayer = null;
+      _cachedDestinationPoint = null;
+      _cachedDestinationIcon = null;
+      return null;
+    }
+    if (_cachedDestinationLayer != null &&
+        _cachedDestinationPoint == destination &&
+        identical(_cachedDestinationIcon, icon)) {
+      return _cachedDestinationLayer!;
+    }
+    final layer = MarkerLayer(
+      id: 'destination-pin',
+      points: [Feature(geometry: Point(destination))],
+      icon: icon,
+      iconAnchor: const Expression.literal(IconAnchor.bottom),
+      iconAllowOverlap: const Expression.literal(true),
+      iconIgnorePlacement: const Expression.literal(true),
+    );
+    _cachedDestinationLayer = layer;
+    _cachedDestinationPoint = destination;
+    _cachedDestinationIcon = icon;
+    return layer;
+  }
+
+  List<Feature<Point>> _getRiderFeatures(Geographic rider) {
+    if (_cachedRiderFeatures != null && _cachedRiderFeaturePoint == rider) {
+      return _cachedRiderFeatures!;
+    }
+    final features = <Feature<Point>>[Feature(geometry: Point(rider))];
+    _cachedRiderFeatures = features;
+    _cachedRiderFeaturePoint = rider;
+    return features;
+  }
+
+  CircleLayer? _getRiderPulseLayer({
+    required Geographic? rider,
+    required bool reduceMotion,
+  }) {
+    if (rider == null || _isTerminalStatus) {
+      _cachedRiderPulseLayer = null;
+      _cachedPulsePoint = null;
+      _cachedPulseStep = null;
+      _cachedPulseStatic = null;
+      return null;
+    }
+
+    final riderFeatures = _getRiderFeatures(rider);
+
+    if (reduceMotion) {
+      if (_cachedRiderPulseLayer != null &&
+          _cachedPulsePoint == rider &&
+          _cachedPulseStatic == true) {
+        return _cachedRiderPulseLayer!;
+      }
+      final layer = CircleLayer(
+        id: 'rider-pulse',
+        points: riderFeatures,
+        radius: const Expression.literal(25.0),
+        color: const Expression.literal(_kRiderEmerald),
+        opacity: const Expression.literal(0.18),
+        strokeWidth: const Expression.literal(1.2),
+        strokeColor: const Expression.literal(_kRiderEmerald),
+        strokeOpacity: const Expression.literal(0.28),
+      );
+      _cachedRiderPulseLayer = layer;
+      _cachedPulsePoint = rider;
+      _cachedPulseStep = null;
+      _cachedPulseStatic = true;
+      return layer;
+    }
+
+    final step = (_pulseController.value * _kPulseSteps).floor();
+    if (_cachedRiderPulseLayer != null &&
+        _cachedPulsePoint == rider &&
+        _cachedPulseStep == step &&
+        _cachedPulseStatic == false) {
+      return _cachedRiderPulseLayer!;
+    }
+
+    final pulseProgress = (step / _kPulseSteps).clamp(0.0, 1.0);
+    final easedPulse = Curves.easeOut.transform(pulseProgress);
+    final layer = CircleLayer(
+      id: 'rider-pulse',
+      points: riderFeatures,
+      radius: Expression.literal(17.0 + 21.0 * easedPulse),
+      color: const Expression.literal(_kRiderEmerald),
+      opacity: Expression.literal((1.0 - easedPulse) * 0.32),
+      strokeWidth: const Expression.literal(1.6),
+      strokeColor: const Expression.literal(_kRiderEmerald),
+      strokeOpacity: Expression.literal((1.0 - easedPulse) * 0.55),
+    );
+    _cachedRiderPulseLayer = layer;
+    _cachedPulsePoint = rider;
+    _cachedPulseStep = step;
+    _cachedPulseStatic = false;
+    return layer;
+  }
+
+  MarkerLayer? _getRiderPinLayer(Geographic? rider, MarkerIconBytes? icon) {
+    if (rider == null || icon == null) {
+      _cachedRiderPinLayer = null;
+      _cachedRiderPinPoint = null;
+      _cachedRiderPinIcon = null;
+      return null;
+    }
+    if (_cachedRiderPinLayer != null &&
+        _cachedRiderPinPoint == rider &&
+        identical(_cachedRiderPinIcon, icon)) {
+      return _cachedRiderPinLayer!;
+    }
+    final layer = MarkerLayer(
+      id: 'rider-pin',
+      points: _getRiderFeatures(rider),
+      icon: icon,
+      iconAnchor: const Expression.literal(IconAnchor.center),
+      iconAllowOverlap: const Expression.literal(true),
+      iconIgnorePlacement: const Expression.literal(true),
+    );
+    _cachedRiderPinLayer = layer;
+    _cachedRiderPinPoint = rider;
+    _cachedRiderPinIcon = icon;
+    return layer;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = FastGoColors.of(context);
+    final reduceMotion = AppMotion.reduceMotion(context);
     final store = _store;
     final destination = _destination;
     final center = _targetRider ?? destination ?? store;
@@ -566,103 +831,75 @@ class _LiveOrderMapState extends State<LiveOrderMap>
       );
     }
 
-    final initialPoints = _pointsToFrame();
-    final initCamera = initialPoints.length >= 2
-        ? CameraUpdate.points(
-            initialPoints,
-            padding: _cameraPadding,
-            maxZoom: widget.compact ? 15.8 : 16.4,
-          )
-        : CameraUpdate.position(center: center, zoom: 14.8);
+    _initialCamera ??= () {
+      final initialPoints = _pointsToFrame();
+      return initialPoints.length >= 2
+          ? CameraUpdate.points(
+              initialPoints,
+              padding: _cameraPadding,
+              maxZoom: widget.compact ? 15.8 : 16.4,
+            )
+          : CameraUpdate.position(center: center, zoom: 14.8);
+    }();
 
-    final speedBadge = (!widget.compact &&
-            _telemetry != null &&
-            _telemetry!.isLiveGps &&
-            _telemetry!.isMoving)
-        ? _telemetry!.formattedSpeed
-        : null;
+    final interactive2d = !widget.compact && widget.interactive;
+    final mapOptions = MapOptions(
+      style: MapStyle.url(widget.mapStyleUrl),
+      initCamera: _initialCamera,
+      minPitch: 0,
+      maxPitch: 0,
+      movements: interactive2d
+          ? const MapMovements(rotate: false, pitch: false)
+          : const MapMovements.none(),
+      gestures: interactive2d
+          ? const MapGestures(twoFingerDrag: false, secondaryDrag: false)
+          : const MapGestures.none(),
+    );
+
+    final pins = _pins;
+    final routeLayers = _getRouteLayers(colors);
+    final storeLayer = _getStorePinLayer(store, pins?.storePin);
+    final destinationLayer = _getDestinationPinLayer(
+      destination,
+      pins?.homePin,
+    );
+    final mapChildren = widget.compact
+        ? const <Widget>[]
+        : const <Widget>[SourceAttribution()];
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        MapLibreMap(
-          options: MapOptions(
-            style: MapStyle.url(GeoService.style),
-            initCamera: initCamera,
-            gestures: (!widget.compact && widget.interactive)
-                ? const MapGestures()
-                : const MapGestures.none(),
-          ),
-          onMapCreated: (controller) {
-            _controller = controller;
-            _lastFramedPhase = _status;
-            if (_route.length >= 2) _hasFramedRoute = true;
-            unawaited(_fitBounds(animate: false));
+        ValueListenableBuilder<int>(
+          valueListenable: _gpuLayerTick,
+          builder: (context, _, _) {
+            final animatedRider = _animatedRider;
+            final riderPulseLayer = _getRiderPulseLayer(
+              rider: animatedRider,
+              reduceMotion: reduceMotion,
+            );
+            final riderPinLayer = _getRiderPinLayer(
+              animatedRider,
+              pins?.riderPin,
+            );
+            return MapLibreMap(
+              options: mapOptions,
+              onMapCreated: (controller) {
+                _controller = controller;
+                _lastFramedPhase = _status;
+                if (_route.length >= 2) _hasFramedRoute = true;
+                unawaited(_fitBounds(animate: false));
+              },
+              layers: <Layer>[
+                ...routeLayers,
+                ?storeLayer,
+                ?destinationLayer,
+                ?riderPulseLayer,
+                ?riderPinLayer,
+              ],
+              children: mapChildren,
+            );
           },
-          layers: _getRouteLayers(colors),
-          children: [
-            if (!widget.compact) const SourceAttribution(),
-            if (store != null || destination != null)
-              WidgetLayer(
-                markers: [
-                  if (store != null)
-                    Marker(
-                      point: store,
-                      alignment: Alignment.bottomCenter,
-                      size: widget.compact
-                          ? const Size(36, 40)
-                          : const Size(74, 62),
-                      child: _LabeledMapPin(
-                        icon: Icons.storefront_rounded,
-                        fill: colors.accent,
-                        foreground: colors.onAccent,
-                        label: widget.compact ? null : 'Tienda',
-                        compact: widget.compact,
-                      ),
-                    ),
-                  if (destination != null)
-                    Marker(
-                      point: destination,
-                      alignment: Alignment.bottomCenter,
-                      size: widget.compact
-                          ? const Size(76, 56)
-                          : const Size(86, 64),
-                      child: _LabeledMapPin(
-                        icon: Icons.home_rounded,
-                        fill: _kHomePinFill,
-                        foreground: Colors.white,
-                        label: 'Tu casa',
-                        compact: widget.compact,
-                      ),
-                    ),
-                ],
-              ),
-            if (_targetRider != null)
-              AnimatedBuilder(
-                animation: _riderAnim,
-                builder: (context, _) {
-                  final rider = _animatedRider;
-                  if (rider == null) return const SizedBox.shrink();
-                  return WidgetLayer(
-                    markers: [
-                      Marker(
-                        point: rider,
-                        alignment: Alignment.center,
-                        size: speedBadge != null
-                            ? const Size(88, 74)
-                            : const Size(54, 54),
-                        child: _RiderPin(
-                          fill: colors.delivered,
-                          foreground: Colors.white,
-                          pulseListenable: _pulseController,
-                          speedBadge: speedBadge,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-          ],
         ),
 
         if (widget.compact) ...[
@@ -735,11 +972,15 @@ class _LiveOrderMapState extends State<LiveOrderMap>
                     onTap: _centerOnRider,
                   ),
                 ],
-                if (widget.onExpandTap != null && !widget.isFullscreen) ...[
+                if (widget.onExpandTap != null) ...[
                   const SizedBox(height: 8),
                   _MapControlButton(
-                    icon: Icons.open_in_full_rounded,
-                    semanticLabel: 'Ampliar mapa',
+                    icon: widget.isFullscreen
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    semanticLabel: widget.isFullscreen
+                        ? 'Reducir mapa'
+                        : 'Ampliar mapa',
                     onTap: widget.onExpandTap!,
                   ),
                 ],
@@ -759,212 +1000,6 @@ class _LiveOrderMapState extends State<LiveOrderMap>
               ),
             ),
         ],
-      ],
-    );
-  }
-}
-
-class _LabeledMapPin extends StatelessWidget {
-  const _LabeledMapPin({
-    required this.icon,
-    required this.fill,
-    required this.foreground,
-    this.label,
-    this.compact = false,
-  });
-
-  final IconData icon;
-  final Color fill;
-  final Color foreground;
-  final String? label;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final pinSize = compact ? 30.0 : 34.0;
-    final iconSize = compact ? 15.0 : 17.0;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        if (label != null) ...[
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 7 : 8,
-              vertical: compact ? 2 : 3,
-            ),
-            decoration: BoxDecoration(
-              color: const Color(0xFAFFFFFF),
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x26241B17),
-                  blurRadius: 6,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Text(
-              label!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: FastGoType.text(
-                compact ? 10 : 11,
-                weight: FontWeight.w700,
-                color: _kHomePinFill,
-                height: 1.15,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-        ],
-        Container(
-          width: pinSize,
-          height: pinSize,
-          decoration: BoxDecoration(
-            color: fill,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x38241B17),
-                blurRadius: 8,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: iconSize, color: foreground),
-        ),
-        CustomPaint(
-          size: const Size(10, 5),
-          painter: _PinPointerPainter(color: fill),
-        ),
-      ],
-    );
-  }
-}
-
-class _PinPointerPainter extends CustomPainter {
-  const _PinPointerPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width / 2, size.height)
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(covariant _PinPointerPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _RiderPin extends StatelessWidget {
-  const _RiderPin({
-    required this.fill,
-    required this.foreground,
-    required this.pulseListenable,
-    this.speedBadge,
-  });
-
-  final Color fill;
-  final Color foreground;
-  final Animation<double> pulseListenable;
-  final String? speedBadge;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (speedBadge != null) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFAFFFFFF),
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x26241B17),
-                  blurRadius: 6,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Text(
-              speedBadge!,
-              maxLines: 1,
-              style: FastGoType.text(
-                10,
-                weight: FontWeight.w700,
-                tabular: true,
-                color: fill,
-                height: 1.15,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-        ],
-        SizedBox(
-          width: 48,
-          height: 48,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: pulseListenable,
-                  builder: (context, _) {
-                    final pulse = pulseListenable.value;
-                    final ringScale = 0.78 + (pulse * 0.42);
-                    final ringAlpha = (1.0 - pulse) * 0.34;
-                    return Transform.scale(
-                      scale: ringScale,
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: fill.withValues(alpha: ringAlpha),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: fill,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x42241B17),
-                      blurRadius: 10,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.two_wheeler_rounded,
-                  size: 19,
-                  color: foreground,
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

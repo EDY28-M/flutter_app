@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>FastGo usa tu ubicación para seleccionar la dirección de entrega.</string>
+	<string>FastGo usa tu ubicación para seleccionar la dirección de entrega y, si eres repartidor, para mostrar tu ruta y compartir tu posición con el cliente durante una entrega.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

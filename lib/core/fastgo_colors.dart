@@ -128,6 +128,9 @@ class FastGoColors extends ThemeExtension<FastGoColors> {
     cancelled: Color(0xFFB3261E),
   );
 
+  /// Rider layout and typography remain independent, but share the brand palette.
+  static const FastGoColors rider = light;
+
   /// Login gradient stops, shared by every screen background.
   static const Color gradientTop = Color(0xFFEC5B13);
   static const Color gradientMiddle = Color(0xFF9A3412);

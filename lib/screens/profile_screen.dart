@@ -14,6 +14,7 @@ import '../widgets/bottom_nav_bar.dart';
 import '../widgets/fastgo_ui.dart';
 import 'addresses_screen.dart';
 import 'auth_wrapper.dart';
+import 'rider/rider_login_screen.dart';
 
 /// Keep in sync with `version:` in pubspec.yaml.
 const _appVersion = '1.0.0';
@@ -334,12 +335,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     builder: (context, activeOrders, _) => _Row(
                       icon: Icons.receipt_long_outlined,
                       label: 'Mis pedidos',
-                      value: activeOrders > 0
-                          ? '$activeOrders en curso'
-                          : null,
+                      value: activeOrders > 0 ? '$activeOrders en curso' : null,
                       highlight: activeOrders > 0,
-                      onTap: () => context.read<ShellNavigation>().goTo(
-                        NavItem.orders,
+                      onTap: () =>
+                          context.read<ShellNavigation>().goTo(NavItem.orders),
+                    ),
+                  ),
+                  _Row(
+                    icon: Icons.two_wheeler_rounded,
+                    label: 'Consola de repartidor',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const RiderLoginScreen(),
                       ),
                     ),
                   ),

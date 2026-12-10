@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-
 /// Single source of truth for how the 13 backend order statuses
 /// (`order_status_type`) are labeled, colored, iconified, and mapped onto
 /// the 4-step progress timeline shown on the order detail screen.

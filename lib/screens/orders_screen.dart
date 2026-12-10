@@ -1755,7 +1755,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final hasTransitInfo = storeName != null || deliveryAddress != null;
     final cancellable =
         status == 'pending_store_acceptance' || status == 'accepted_by_store';
-    final top = MediaQuery.paddingOf(context).top;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final top = mediaPadding.top;
+    final bottom = mediaPadding.bottom;
+    final isFullscreen = _fullscreenOpen && !delivered && !isFailure;
 
     final Widget body;
     if (delivered || isFailure) {
@@ -1999,10 +2002,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       body = LayoutBuilder(
         builder: (context, constraints) {
           final bodyHeight = constraints.maxHeight;
-          final hudBottomInset = math.min(
-            bodyHeight * 0.44 + 12,
-            math.max(24.0, bodyHeight - top - 160),
-          );
+          final hudBottomInset = isFullscreen
+              ? bottom + 18
+              : math.min(
+                  bodyHeight * 0.44 + 12,
+                  math.max(24.0, bodyHeight - top - 160),
+                );
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -2011,28 +2016,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                   valueListenable: _mapOrderNotifier,
                   builder: (context, liveOrder, _) {
                     final mapOrder = liveOrder ?? o;
-                    if (!_routeSettled || _fullscreenOpen) {
+                    if (!_routeSettled) {
                       return LiveRoutePreview(
                         order: mapOrder,
-                        onTelemetryChanged: _fullscreenOpen
-                            ? null
-                            : _onTelemetryChanged,
+                        onTelemetryChanged: _onTelemetryChanged,
                         showExpandBadge: false,
                         showHud: false,
                       );
                     }
                     return RepaintBoundary(
                       child: LiveOrderMap(
+                        key: ValueKey('live_map_${widget.orderId}'),
                         order: mapOrder,
-                        showHud: false,
+                        isFullscreen: isFullscreen,
+                        showHud: isFullscreen,
                         onTelemetryChanged: _onTelemetryChanged,
-                        onExpandTap: () => _openFullScreenMap(
-                          context,
-                          _mapOrderNotifier.value ?? _order ?? mapOrder,
-                          code,
-                        ),
+                        onExpandTap: _toggleFullscreen,
                         hudBottomInset: hudBottomInset,
-                        controlsTopInset: top + 58,
+                        controlsTopInset: isFullscreen ? top + 62 : top + 58,
                       ),
                     );
                   },
@@ -2041,7 +2042,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               Positioned(
                 top: top + 10,
                 left: padding.left - 4,
-                child: const FastGoBackButton(floating: true),
+                child: FastGoBackButton(
+                  floating: true,
+                  onPressed: isFullscreen
+                      ? () => setState(() => _fullscreenOpen = false)
+                      : null,
+                ),
               ),
               if (code != null)
                 Positioned(
@@ -2067,133 +2073,126 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                     ),
                   ),
                 ),
-              DraggableScrollableSheet(
-                initialChildSize: 0.46,
-                minChildSize: 0.24,
-                maxChildSize: 0.90,
-                snap: true,
-                snapSizes: const [0.26, 0.46, 0.90],
-                builder: (context, scrollController) {
-                  return RepaintBoundary(
-                    child: Container(
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: parchmentBg,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(28),
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x2E1F1410),
-                            blurRadius: 14,
-                            offset: Offset(0, -4),
+              if (!isFullscreen)
+                DraggableScrollableSheet(
+                  initialChildSize: 0.46,
+                  minChildSize: 0.24,
+                  maxChildSize: 0.90,
+                  snap: true,
+                  snapSizes: const [0.26, 0.46, 0.90],
+                  builder: (context, scrollController) {
+                    return RepaintBoundary(
+                      child: Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: parchmentBg,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
                           ),
-                        ],
-                      ),
-                      child: RefreshIndicator(
-                        onRefresh: _load,
-                        color: colors.accent,
-                        backgroundColor: isDark
-                            ? colors.surfaceRaised
-                            : const Color(0xFFFFFCF8),
-                        child: ListView(
-                          controller: scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.zero,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: 10,
-                                bottom: 12,
-                              ),
-                              child: Center(
-                                child: Container(
-                                  width: 36,
-                                  height: 4,
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? colors.lineStrong
-                                        : const Color(0xFFC8B9AD),
-                                    borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x2E1F1410),
+                              blurRadius: 14,
+                              offset: Offset(0, -4),
+                            ),
+                          ],
+                        ),
+                        child: RefreshIndicator(
+                          onRefresh: _load,
+                          color: colors.accent,
+                          backgroundColor: isDark
+                              ? colors.surfaceRaised
+                              : const Color(0xFFFFFCF8),
+                          child: ListView(
+                            controller: scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.zero,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 10,
+                                  bottom: 12,
+                                ),
+                                child: Center(
+                                  child: Container(
+                                    width: 36,
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? colors.lineStrong
+                                          : const Color(0xFFC8B9AD),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            if (_loadFailed)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  18,
-                                  0,
-                                  18,
-                                  10,
+                              if (_loadFailed)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    18,
+                                    0,
+                                    18,
+                                    10,
+                                  ),
+                                  child: _InlineRetryNotice(onRetry: _load),
                                 ),
-                                child: _InlineRetryNotice(onRetry: _load),
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              child: activeCard,
-                            ),
-                            if (cancellable)
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  16,
-                                  14,
-                                  0,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
                                 ),
-                                child: _buildCancelOrderButton(colors),
+                                child: activeCard,
                               ),
-                            const SizedBox(height: 28),
-                          ],
+                              if (cancellable)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    16,
+                                    14,
+                                    0,
+                                  ),
+                                  child: _buildCancelOrderButton(colors),
+                                ),
+                              const SizedBox(height: 28),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
-              ),
+                    );
+                  },
+                ),
             ],
           );
         },
       );
     }
 
-    return Scaffold(
-      backgroundColor: (delivered || isFailure)
-          ? parchmentBg
-          : colors.background,
-      body: body,
-      bottomNavigationBar: _OrderBottomBar(
-        isPaid: isPaid,
-        total: o['total'] ?? 0,
-        horizontalPadding: padding.left,
-        onViewHistory: () => _showHistory(context),
+    return PopScope(
+      canPop: !isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _fullscreenOpen) {
+          setState(() => _fullscreenOpen = false);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: (delivered || isFailure)
+            ? parchmentBg
+            : colors.background,
+        body: body,
+        bottomNavigationBar: isFullscreen
+            ? null
+            : _OrderBottomBar(
+                isPaid: isPaid,
+                total: o['total'] ?? 0,
+                horizontalPadding: padding.left,
+                onViewHistory: () => _showHistory(context),
+              ),
       ),
     );
   }
 
-  Future<void> _openFullScreenMap(
-    BuildContext context,
-    Map<String, dynamic> initialOrder,
-    String? code,
-  ) async {
-    if (_fullscreenOpen) return;
-    final latestOrder = _mapOrderNotifier.value ?? _order ?? initialOrder;
-    setState(() => _fullscreenOpen = true);
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _FullScreenOrderMapPage(
-          orderId: widget.orderId,
-          initialOrder: latestOrder,
-          code: code,
-        ),
-      ),
-    );
-    if (mounted) {
-      setState(() => _fullscreenOpen = false);
-    }
+  void _toggleFullscreen() {
+    if (!mounted) return;
+    setState(() => _fullscreenOpen = !_fullscreenOpen);
   }
 
   void _showHistory(BuildContext context) {
@@ -2202,120 +2201,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => _OrderHistorySheet(orderId: widget.orderId),
-    );
-  }
-}
-
-class _FullScreenOrderMapPage extends StatefulWidget {
-  const _FullScreenOrderMapPage({
-    required this.orderId,
-    required this.initialOrder,
-    required this.code,
-  });
-
-  final String orderId;
-  final Map<String, dynamic> initialOrder;
-  final String? code;
-
-  @override
-  State<_FullScreenOrderMapPage> createState() =>
-      _FullScreenOrderMapPageState();
-}
-
-class _FullScreenOrderMapPageState extends State<_FullScreenOrderMapPage> {
-  late Map<String, dynamic> _order = Map<String, dynamic>.from(
-    widget.initialOrder,
-  );
-  StreamSubscription<Map<String, dynamic>>? _riderSub;
-  StreamSubscription<Map<String, dynamic>>? _statusSub;
-
-  @override
-  void initState() {
-    super.initState();
-    _riderSub = SocketService.instance.riderLocationUpdates.listen((event) {
-      if (event['order_id']?.toString() != widget.orderId.toString()) return;
-      if (!mounted) return;
-      final updated = Map<String, dynamic>.from(_order);
-      updated['rider_location'] = {
-        'lat': event['lat'],
-        'lng': event['lng'],
-        'heading': event['heading'],
-        'speed_kph': event['speed_kph'],
-        'accuracy_meters': event['accuracy_meters'],
-        'recorded_at': event['recorded_at'],
-      };
-      setState(() => _order = updated);
-    });
-    _statusSub = SocketService.instance.orderStatusChanges.listen((event) {
-      if (event['order_id']?.toString() != widget.orderId.toString()) return;
-      unawaited(_refresh());
-    });
-  }
-
-  Future<void> _refresh() async {
-    try {
-      final latest = await OrderService.getOrder(widget.orderId);
-      if (!mounted || latest == null) return;
-      setState(() => _order = latest);
-    } catch (_) {
-      // Keep last known map state on transient refresh failure.
-    }
-  }
-
-  @override
-  void dispose() {
-    _riderSub?.cancel();
-    _statusSub?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = FastGoColors.of(context);
-    final top = MediaQuery.paddingOf(context).top;
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final padding = FastGoUi.pagePadding(context);
-
-    return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          LiveOrderMap(
-            order: _order,
-            isFullscreen: true,
-            hudBottomInset: bottom + 18,
-            controlsTopInset: top + 62,
-          ),
-          Positioned(
-            top: top + 10,
-            left: padding.left - 4,
-            child: const FastGoBackButton(floating: true),
-          ),
-          if (widget.code != null)
-            Positioned(
-              top: top + 14,
-              right: padding.right,
-              child: Container(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.surfaceRaised,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.line),
-                ),
-                child: Text(
-                  widget.code!,
-                  style: FastGoType.text(
-                    12,
-                    tabular: true,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
@@ -2579,11 +2464,8 @@ class _RouteJourney extends StatelessWidget {
         renderCache: RenderCache.drawingCommands,
         animate: !reduceMotion && TickerMode.valuesOf(context).enabled,
         repeat: true,
-        errorBuilder: (_, _, _) => Icon(
-          Icons.pedal_bike_rounded,
-          size: 30,
-          color: fallbackColor,
-        ),
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.pedal_bike_rounded, size: 30, color: fallbackColor),
       ),
     );
   }

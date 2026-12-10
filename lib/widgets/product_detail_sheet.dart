@@ -149,125 +149,124 @@ class _ProductDetailSheetState extends State<ProductDetailSheet>
             child: Material(
               type: MaterialType.transparency,
               child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        margin: const EdgeInsets.only(top: 10, bottom: 12),
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: FastGoColors.of(context).textSecondary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      margin: const EdgeInsets.only(top: 10, bottom: 12),
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: FastGoColors.of(context).textSecondary,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _ProductPhoto(
-                              url: imageUrl,
-                              name: name,
-                              intro: _introCurve,
-                              percent: percent,
-                              onClose: () => Navigator.maybePop(context),
-                            ),
-                            const SizedBox(height: 16),
-                            if (storeName != null && storeName.isNotEmpty) ...[
-                              Text(
-                                storeName,
-                                style: FastGoType.text(
-                                  13,
-                                  weight: FontWeight.w600,
-                                  color: FastGoColors.of(context).textSecondary,
-                                ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _ProductPhoto(
+                            url: imageUrl,
+                            name: name,
+                            intro: _introCurve,
+                            percent: percent,
+                            onClose: () => Navigator.maybePop(context),
+                          ),
+                          const SizedBox(height: 16),
+                          if (storeName != null && storeName.isNotEmpty) ...[
+                            Text(
+                              storeName,
+                              style: FastGoType.text(
+                                13,
+                                weight: FontWeight.w600,
+                                color: FastGoColors.of(context).textSecondary,
                               ),
-                              const SizedBox(height: 6),
-                            ],
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    name,
-                                    style: FastGoType.shopDisplay(
-                                      28,
-                                      color: colors.text,
-                                      height: 1.02,
-                                    ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  style: FastGoType.shopDisplay(
+                                    28,
+                                    color: colors.text,
+                                    height: 1.02,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    if (offer != null)
-                                      Text(
-                                        FastGoUi.money(_basePrice),
-                                        style: FastGoType.text(
-                                          13,
-                                          tabular: true,
-                                          color: FastGoColors.of(
-                                            context,
-                                          ).textSecondary,
-                                          decoration:
-                                              TextDecoration.lineThrough,
-                                          decorationColor: FastGoColors.of(
-                                            context,
-                                          ).textSecondary,
-                                        ),
-                                      ),
+                              ),
+                              const SizedBox(width: 12),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (offer != null)
                                     Text(
-                                      FastGoUi.money(_unitPrice),
-                                      style: FastGoType.shopDisplay(
-                                        24,
-                                        color: colors.accentText,
-                                        height: 1.1,
-                                        tracking: -0.02,
+                                      FastGoUi.money(_basePrice),
+                                      style: FastGoType.text(
+                                        13,
+                                        tabular: true,
+                                        color: FastGoColors.of(
+                                          context,
+                                        ).textSecondary,
+                                        decoration: TextDecoration.lineThrough,
+                                        decorationColor: FastGoColors.of(
+                                          context,
+                                        ).textSecondary,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            if (description != null &&
-                                description.isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              Text(
-                                description,
-                                style: FastGoType.text(
-                                  14,
-                                  height: 1.55,
-                                  color: FastGoColors.of(context).textSecondary,
-                                ),
+                                  Text(
+                                    FastGoUi.money(_unitPrice),
+                                    style: FastGoType.shopDisplay(
+                                      24,
+                                      color: colors.accentText,
+                                      height: 1.1,
+                                      tracking: -0.02,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
-                            const SizedBox(height: 18),
-                            _NotesField(controller: _notes),
+                          ),
+                          if (description != null &&
+                              description.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              description,
+                              style: FastGoType.text(
+                                14,
+                                height: 1.55,
+                                color: FastGoColors.of(context).textSecondary,
+                              ),
+                            ),
                           ],
-                        ),
+                          const SizedBox(height: 18),
+                          _NotesField(controller: _notes),
+                        ],
                       ),
                     ),
-                    _SheetActions(
-                      qty: _qty,
-                      maxQty: _maxQty,
-                      canAdd: _canAdd,
-                      loading: _isAdding,
-                      total: _totalPrice,
-                      onQty: (value) => setState(() => _qty = value),
-                      onAdd: _addToCart,
-                    ),
-                  ],
-                ),
+                  ),
+                  _SheetActions(
+                    qty: _qty,
+                    maxQty: _maxQty,
+                    canAdd: _canAdd,
+                    loading: _isAdding,
+                    total: _totalPrice,
+                    onQty: (value) => setState(() => _qty = value),
+                    onAdd: _addToCart,
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 

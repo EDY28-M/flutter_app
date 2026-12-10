@@ -41,7 +41,11 @@ class DiscountBadge extends StatelessWidget {
       ),
       child: Text(
         '−$percent%',
-        style: FastGoType.text(fontSize, weight: FontWeight.w700, color: colors.onDiscount),
+        style: FastGoType.text(
+          fontSize,
+          weight: FontWeight.w700,
+          color: colors.onDiscount,
+        ),
       ),
     );
   }

@@ -424,7 +424,8 @@ class _LiveRoutePreviewState extends State<LiveRoutePreview>
       44,
       widget.showHud ? 54 : 32,
     );
-    final seed = ((store ?? destination ?? anchor).lat * 10000).round() ^
+    final seed =
+        ((store ?? destination ?? anchor).lat * 10000).round() ^
         ((store ?? destination ?? anchor).lon * 10000).round();
 
     return ClipRect(
@@ -740,10 +741,22 @@ class _CartographicBackdropPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     final majorLines = <(Offset, Offset)>[
-      (Offset(-halfExtent, -blockSpacingY * 1.5), Offset(halfExtent, -blockSpacingY * 1.5)),
-      (Offset(-halfExtent, blockSpacingY * 1.5), Offset(halfExtent, blockSpacingY * 1.5)),
-      (Offset(-blockSpacingX * 2.0, -halfExtent), Offset(-blockSpacingX * 2.0, halfExtent)),
-      (Offset(blockSpacingX * 2.0, -halfExtent), Offset(blockSpacingX * 2.0, halfExtent)),
+      (
+        Offset(-halfExtent, -blockSpacingY * 1.5),
+        Offset(halfExtent, -blockSpacingY * 1.5),
+      ),
+      (
+        Offset(-halfExtent, blockSpacingY * 1.5),
+        Offset(halfExtent, blockSpacingY * 1.5),
+      ),
+      (
+        Offset(-blockSpacingX * 2.0, -halfExtent),
+        Offset(-blockSpacingX * 2.0, halfExtent),
+      ),
+      (
+        Offset(blockSpacingX * 2.0, -halfExtent),
+        Offset(blockSpacingX * 2.0, halfExtent),
+      ),
     ];
     for (final (a, b) in majorLines) {
       canvas.drawLine(a, b, avenueCasing);
@@ -832,7 +845,9 @@ class _VectorRoutePainter extends CustomPainter {
         _drawDashedPath(canvas, completedPath, completedPaint, 5.5, 4.5);
       }
 
-      final activePoints = split.remaining.length >= 2 ? split.remaining : route;
+      final activePoints = split.remaining.length >= 2
+          ? split.remaining
+          : route;
       if (activePoints.length >= 2) {
         final activePath = _buildPath(activePoints);
 

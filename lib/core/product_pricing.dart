@@ -16,8 +16,9 @@ class ProductPricing {
 
   double get effectivePrice => offerPrice ?? basePrice;
 
-  double get savings =>
-      offerPrice != null && basePrice > offerPrice! ? basePrice - offerPrice! : 0.0;
+  double get savings => offerPrice != null && basePrice > offerPrice!
+      ? basePrice - offerPrice!
+      : 0.0;
 
   /// Parses offer flag values that may arrive as booleans, ints, or strings.
   static bool isOfferFlagTruthy(dynamic value) {
