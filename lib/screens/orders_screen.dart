@@ -1068,15 +1068,15 @@ class _ActiveOrderCardState extends State<_ActiveOrderCard> {
                       ),
                     ],
                     const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                      decoration: BoxDecoration(
-                        color: colors.background,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          if (riderName != null) ...[
+                    if (riderName != null)
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
                             riderPhoto != null
                                 ? FastGoImage(
                                     url: riderPhoto,
@@ -1132,81 +1132,15 @@ class _ActiveOrderCardState extends State<_ActiveOrderCard> {
                                 ],
                               ),
                             ),
-                          ] else ...[
-                            Container(
-                              width: 34,
-                              height: 34,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: colors.accent.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                Icons.storefront_rounded,
-                                size: 17,
-                                color: colors.accentText,
-                              ),
-                            ),
                             const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    statusLabel(status),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FastGoType.text(
-                                      13,
-                                      weight: FontWeight.w700,
-                                      color: colors.text,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Seguimiento en tiempo real',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FastGoType.text(
-                                      11.5,
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            const _TrackOrderButton(),
                           ],
-                          const SizedBox(width: 10),
-                          Container(
-                            height: 38,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              color: colors.accent,
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Seguir pedido',
-                                  style: FastGoType.text(
-                                    13,
-                                    weight: FontWeight.w700,
-                                    color: colors.onAccent,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 15,
-                                  color: colors.onAccent,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      )
+                    else
+                      // No rider yet: the status is already shown above, so the
+                      // card only needs its call to action.
+                      const _TrackOrderButton(expand: true),
                   ],
                 ),
               ),
@@ -2366,13 +2300,15 @@ class _LiveDispatchStageSection extends StatelessWidget {
                                 ],
                               )
                             : TextSpan(text: statusLabel(status)),
-                        maxLines: 1,
+                        // Status labels such as "Confirmado por la tienda" need
+                        // a second line at display size; the ETA never does.
+                        maxLines: showEta ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style:
                             FastGoType.display(
                               showEta && displayEta != 0 ? 48 : 32,
                               color: colors.text,
-                              height: 1.0,
+                              height: showEta ? 1.0 : 1.08,
                               tracking: -0.04,
                             ).copyWith(
                               fontFeatures: const [
@@ -3847,6 +3783,43 @@ class _OrderHistorySheetState extends State<_OrderHistorySheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Visual "Seguir pedido" affordance; the whole active order card handles taps.
+class _TrackOrderButton extends StatelessWidget {
+  final bool expand;
+
+  const _TrackOrderButton({this.expand = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    return Container(
+      height: expand ? 44 : 38,
+      width: expand ? double.infinity : null,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: colors.accent,
+        borderRadius: BorderRadius.circular(expand ? 14 : 11),
+      ),
+      child: Row(
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            'Seguir pedido',
+            style: FastGoType.text(
+              expand ? 14 : 13,
+              weight: FontWeight.w700,
+              color: colors.onAccent,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Icon(Icons.arrow_forward_rounded, size: 15, color: colors.onAccent),
+        ],
       ),
     );
   }

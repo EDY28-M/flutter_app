@@ -95,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _popularProducts = [];
   List<Map<String, dynamic>> _stores = [];
   List<_StoreGroup> _cachedStoreGroups = const [];
+  HomeOffersSummary _offersSummary = HomeOffersSummary.none;
   Map<String, dynamic>? _address;
   bool _loading = true;
   String? _error;
@@ -180,6 +181,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _categories = result[0];
         _popularProducts = nextPopularProducts;
         _cachedStoreGroups = nextStoreGroups;
+        _offersSummary = allDirectory
+            ? HomeOffersSummary.none
+            : HomeOffersSummary.fromProducts(nextPopularProducts);
         _stores = result[2];
         _loading = false;
       });
@@ -247,7 +251,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final isDirectoryOnly =
         _stores.isNotEmpty && _stores.every((s) => s['directory_only'] == true);
     final pad = FastGoUi.pagePadding(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1).clamp(1.0, 1.35);
     final topProductRailHeight = 114.0 + 108.0 * textScale;
     final storeProductRailHeight = 114.0 + 92.0 * textScale;
     final storeRailHeight = 100.0 + 96.0 * textScale;
@@ -292,23 +298,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   SliverToBoxAdapter(
                     child: _CategoryRail(categories: _categories),
                   ),
-                SliverPadding(
-                  padding: pad.copyWith(top: 18),
-                  sliver: SliverToBoxAdapter(
-                    child: FastGoRise(
-                      index: 3,
-                      child: _PromoCard(
-                        logoActiveListenable: _logoVisible,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const OffersScreen(),
+                if (_offersSummary.count > 0)
+                  SliverPadding(
+                    padding: pad.copyWith(top: 18),
+                    sliver: SliverToBoxAdapter(
+                      child: FastGoRise(
+                        index: 3,
+                        child: _PromoCard(
+                          summary: _offersSummary,
+                          logoActiveListenable: _logoVisible,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const OffersScreen(),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 if (_stores.isNotEmpty) ...[
                   SliverPadding(
                     padding: pad.copyWith(top: 22, bottom: 12),
@@ -689,7 +697,9 @@ class _CategoryRail extends StatelessWidget {
     final screenW = MediaQuery.sizeOf(context).width;
     final availableW = screenW - pad.left - pad.right;
     final cardW = (availableW - 3 * 10) / 4;
-    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1).clamp(1.0, 1.35);
 
     return Padding(
       padding: pad.copyWith(top: 18),
@@ -710,19 +720,54 @@ class _CategoryRail extends StatelessWidget {
   }
 }
 
-/// "Envío gratis" card with the corner cuts of the F logo.
+/// Live discount figures derived from the products the home screen already
+/// loaded, so the promo card never advertises an offer that does not exist.
+@immutable
+@visibleForTesting
+class HomeOffersSummary {
+  final int count;
+  final int maxDiscount;
+
+  const HomeOffersSummary({required this.count, required this.maxDiscount});
+
+  static const none = HomeOffersSummary(count: 0, maxDiscount: 0);
+
+  factory HomeOffersSummary.fromProducts(List<Map<String, dynamic>> products) {
+    var count = 0;
+    var maxDiscount = 0;
+    for (final product in products) {
+      final pricing = ProductPricing.fromProduct(product);
+      if (!pricing.hasOffer || pricing.discountPercent <= 0) continue;
+      count++;
+      maxDiscount = math.max(maxDiscount, pricing.discountPercent);
+    }
+    return HomeOffersSummary(count: count, maxDiscount: maxDiscount);
+  }
+}
+
+/// Offers card with the corner cuts of the F logo, fed by [HomeOffersSummary].
 class _PromoCard extends StatelessWidget {
+  final HomeOffersSummary summary;
   final VoidCallback onTap;
   final ValueListenable<bool> logoActiveListenable;
 
-  const _PromoCard({required this.onTap, required this.logoActiveListenable});
+  const _PromoCard({
+    required this.summary,
+    required this.onTap,
+    required this.logoActiveListenable,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = FastGoColors.of(context);
+    final productsLabel = summary.count == 1
+        ? '1 producto con descuento'
+        : '${summary.count} productos con descuento';
     return FastGoPressable(
       onTap: onTap,
-      semanticLabel: 'Envío gratis en tu primer pedido. Ver ofertas',
+      semanticLabel:
+          'Hasta ${summary.maxDiscount} % de descuento hoy, $productsLabel. '
+          'Ver ofertas',
       child: ClipPath(
         clipper: const FastGoCornerCut(22),
         child: Container(
@@ -768,6 +813,8 @@ class _PromoCard extends StatelessWidget {
               ),
               Positioned(
                 left: 20,
+                // Keeps the copy clear of the floating F mark on the right.
+                right: 124,
                 top: 0,
                 bottom: 0,
                 child: Column(
@@ -775,25 +822,37 @@ class _PromoCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Tu primer pedido',
+                      'Ofertas de hoy',
                       style: FastGoType.text(13, color: Colors.white70),
                     ),
                     const SizedBox(height: 4),
-                    Text.rich(
-                      TextSpan(
-                        style: FastGoType.shopDisplay(28, color: Colors.white),
-                        children: [
-                          const TextSpan(text: 'Envío '),
-                          TextSpan(
-                            text: 'gratis',
-                            style: const TextStyle(color: Color(0xFFFFD735)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text.rich(
+                        TextSpan(
+                          style: FastGoType.shopDisplay(
+                            28,
+                            color: Colors.white,
                           ),
-                        ],
+                          children: [
+                            const TextSpan(text: 'Hasta '),
+                            TextSpan(
+                              text: '-${summary.maxDiscount}%',
+                              style: const TextStyle(
+                                color: Color(0xFFFFD735),
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'en todo Tingo María',
+                      productsLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: FastGoType.text(13, color: Colors.white70),
                     ),
                   ],
