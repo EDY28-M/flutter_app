@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import '../core/app_navigator.dart';
+import 'rider_session_provider.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
 import '../services/fcm_service.dart';
@@ -23,10 +24,14 @@ class AuthProvider extends ChangeNotifier {
   Map<String, dynamic>? _user;
   Map<String, dynamic>? get user => _user;
 
-  AuthProvider() {
+  AuthProvider({required RiderSessionProvider riderSession})
+    : _riderSession = riderSession {
     ApiClient.onSessionExpired = _handleSessionExpired;
     _checkAuth();
   }
+
+  /// Receives rider sessions from the shared login.
+  final RiderSessionProvider _riderSession;
 
   @override
   void dispose() {
@@ -65,6 +70,16 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// One login for every account: app_backend's `user.role` decides whether
+  /// the session opens the rider console or the customer app.
+  Future<void> _completeSignIn(Map<String, dynamic> response) async {
+    if (AuthService.isRiderSession(response)) {
+      await _riderSession.adopt(response);
+    } else {
+      await _checkAuth();
+    }
+  }
+
   void _setLoading(bool v) {
     _isLoading = v;
     _error = null;
@@ -93,8 +108,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> signInWithGoogle() async {
     _setLoading(true);
     try {
-      await AuthService.signInWithGoogle();
-      await _checkAuth();
+      await _completeSignIn(await AuthService.signInWithGoogle());
       _setLoading(false);
       return true;
     } catch (e) {
@@ -106,8 +120,9 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> loginWithOtp(String phone, String code) async {
     _setLoading(true);
     try {
-      await AuthService.loginWithOtp(phoneE164: phone, otpCode: code);
-      await _checkAuth();
+      await _completeSignIn(
+        await AuthService.loginWithOtp(phoneE164: phone, otpCode: code),
+      );
       _setLoading(false);
       return true;
     } catch (e) {
@@ -141,8 +156,9 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> loginWithEmail(String email, String password) async {
     _setLoading(true);
     try {
-      await AuthService.loginWithEmail(email: email, password: password);
-      await _checkAuth();
+      await _completeSignIn(
+        await AuthService.loginWithEmail(email: email, password: password),
+      );
       _setLoading(false);
       return true;
     } catch (e) {

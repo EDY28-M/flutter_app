@@ -6,35 +6,38 @@ import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
 
-/// One authenticated identity against one backend: its tokens (persisted in
-/// secure storage under its own keys), its refresh endpoint, and HTTP helpers
-/// that attach the bearer token and transparently refresh it on 401.
+/// One authenticated identity: its tokens (persisted in secure storage under
+/// its own keys), its refresh endpoint, and HTTP helpers that attach the
+/// bearer token and transparently refresh it on 401.
 ///
-/// The app holds two independent sessions so a phone can switch between the
-/// customer app ([customer], app_backend) and the rider console ([rider],
-/// BackendAdminweb) without one logout wiping the other.
+/// app_backend issues and refreshes both sessions; the login response's
+/// `user.role` says which one a sign-in opens. The [customer] session talks
+/// to app_backend and the [rider] session to BackendAdminweb's rider portal,
+/// which accepts the rider-scoped tokens app_backend signs.
 class ApiSession {
   ApiSession({
     required String Function() baseUrl,
-    required this.refreshPath,
+    required String Function() refreshUrl,
     required String accessTokenKey,
     required String refreshTokenKey,
   }) : _baseUrl = baseUrl,
+       _refreshUrl = refreshUrl,
        _keyAccessToken = accessTokenKey,
        _keyRefreshToken = refreshTokenKey;
 
   /// Customer session against app_backend (`/api` prefix).
   static final ApiSession customer = ApiSession(
     baseUrl: () => AppConfig.apiBaseUrl,
-    refreshPath: '/api/auth/refresh',
+    refreshUrl: _appBackendRefreshUrl,
     accessTokenKey: 'access_token',
     refreshTokenKey: 'refresh_token',
   );
 
-  /// Rider session against BackendAdminweb (no global prefix).
+  /// Rider session against BackendAdminweb's rider portal (no global
+  /// prefix); its rider-scoped tokens still rotate on app_backend.
   static final ApiSession rider = ApiSession(
     baseUrl: () => AppConfig.adminApiBaseUrl,
-    refreshPath: '/auth/rider/refresh',
+    refreshUrl: _appBackendRefreshUrl,
     accessTokenKey: 'rider_access_token',
     refreshTokenKey: 'rider_refresh_token',
   );
@@ -44,12 +47,15 @@ class ApiSession {
   /// routing on app_backend, which accepts both tokens) use that session.
   static ApiSession get active => rider.hasAccessToken ? rider : customer;
 
+  static String _appBackendRefreshUrl() =>
+      '${AppConfig.apiBaseUrl}/api/auth/refresh';
+
   static final http.Client _http = http.Client();
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
   static const Duration _timeout = Duration(seconds: 15);
 
   final String Function() _baseUrl;
-  final String refreshPath;
+  final String Function() _refreshUrl;
   final String _keyAccessToken;
   final String _keyRefreshToken;
 
@@ -92,19 +98,6 @@ class ApiSession {
     if (refresh != null) {
       await _storage.write(key: _keyRefreshToken, value: refresh);
     }
-  }
-
-  /// Updates in-memory tokens only (persistence is handled by the caller).
-  void setTokens(String? access, String? refresh) {
-    _accessToken = access;
-    _refreshToken = refresh;
-    _loaded = true;
-  }
-
-  /// Current refresh token (e.g. to revoke the session server-side).
-  Future<String?> get refreshToken async {
-    await restore();
-    return _refreshToken;
   }
 
   /// Forgets the tokens in memory and in secure storage.
@@ -156,7 +149,7 @@ class ApiSession {
     try {
       final response = await _http
           .post(
-            Uri.parse('$baseUrl$refreshPath'),
+            Uri.parse(_refreshUrl()),
             headers: _headers(),
             body: jsonEncode({'refresh_token': refresh}),
           )

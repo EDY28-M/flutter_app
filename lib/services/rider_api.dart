@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../config/app_config.dart';
 import '../models/rider_models.dart';
 import 'api_session.dart';
 
@@ -20,8 +21,9 @@ class RiderApiException implements Exception {
   String toString() => message;
 }
 
-/// Thin typed client for BackendAdminweb's rider portal (`/auth/rider/*`,
-/// `/rider/*`), authenticated with [ApiSession.rider].
+/// Thin typed client for BackendAdminweb's rider portal (`/rider/*`),
+/// authenticated with [ApiSession.rider]. Riders sign in through the shared
+/// app_backend login, which also owns refresh and logout.
 class RiderApi {
   RiderApi._();
 
@@ -45,28 +47,13 @@ class RiderApi {
             .toList(growable: false)
       : const [];
 
-  /// Signs in and returns the raw `{access_token, refresh_token, user}`.
-  static Future<Map<String, dynamic>> login(
-    String email,
-    String password,
-  ) async {
-    final response = await _session.post(
-      '/auth/rider/login',
-      body: {'email': email, 'password': password},
-    );
-    final decoded = _decode(response, 'No pudimos iniciar sesión');
-    if (decoded is! Map) {
-      throw const RiderApiException('Respuesta inválida del servidor');
-    }
-    return Map<String, dynamic>.from(decoded);
-  }
-
-  /// Revokes the session behind [refreshToken]. Never throws.
-  static Future<void> logout(String refreshToken) async {
+  /// Revokes the rider's sessions on app_backend. Never throws.
+  static Future<void> logout() async {
     try {
       await _session.post(
-        '/auth/rider/logout',
-        body: {'refresh_token': refreshToken},
+        '/api/auth/logout',
+        useAuth: true,
+        baseUrl: AppConfig.apiBaseUrl,
       );
     } catch (_) {}
   }

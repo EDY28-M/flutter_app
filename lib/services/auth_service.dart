@@ -41,6 +41,22 @@ class AuthService {
     return token != null && token.isNotEmpty;
   }
 
+  /// Whether a login [response] opens the rider console (`user.role`).
+  static bool isRiderSession(Map<String, dynamic> response) {
+    final data = response['data'] as Map<String, dynamic>? ?? response;
+    final user = data['user'];
+    return user is Map && user['role'] == 'rider';
+  }
+
+  /// Persists a customer session; rider sessions belong to
+  /// `RiderSessionProvider` and are left to the caller.
+  static Future<void> _saveCustomerSession(
+    Map<String, dynamic> response,
+  ) async {
+    if (isRiderSession(response)) return;
+    await _saveSession(response);
+  }
+
   static Future<void> _saveSession(Map<String, dynamic> response) async {
     final data = response['data'] as Map<String, dynamic>? ?? response;
     final access = data['access_token'] as String?;
@@ -83,7 +99,7 @@ class AuthService {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
-      await _saveSession(json);
+      await _saveCustomerSession(json);
       return json;
     }
     throw Exception(
@@ -149,7 +165,7 @@ class AuthService {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
-      await _saveSession(json);
+      await _saveCustomerSession(json);
       return json;
     }
     throw Exception(
@@ -197,7 +213,7 @@ class AuthService {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
-      await _saveSession(json);
+      await _saveCustomerSession(json);
       return json;
     }
     throw Exception(

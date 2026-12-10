@@ -4,7 +4,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
 import 'phone_login_screen.dart';
-import 'rider/rider_login_screen.dart';
 import 'email_login_screen.dart';
 
 class _AppColors {
@@ -236,18 +235,15 @@ class WelcomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             TextButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const RiderLoginScreen(),
-                ),
-              ),
+              // Riders share the email login; their role opens the console.
+              onPressed: () => _navigateToEmailLogin(context),
               style: TextButton.styleFrom(
                 foregroundColor: _AppColors.ink,
                 minimumSize: const Size(44, 44),
               ),
               icon: const Icon(Icons.two_wheeler_rounded, size: 20),
               label: Text(
-                '¿Eres repartidor? Ingresa a tu consola',
+                '¿Eres repartidor? Ingresa con tu correo',
                 style: FastGoType.publicSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,

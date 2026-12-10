@@ -43,7 +43,11 @@ class FastGoApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => RiderSessionProvider()),
+        ChangeNotifierProvider(
+          create: (context) =>
+              AuthProvider(riderSession: context.read<RiderSessionProvider>()),
+        ),
         ChangeNotifierProxyProvider<AuthProvider, CartProvider>(
           create: (_) => CartProvider(),
           update: (_, auth, cart) {
@@ -68,7 +72,6 @@ class FastGoApp extends StatelessWidget {
             return provider;
           },
         ),
-        ChangeNotifierProvider(create: (_) => RiderSessionProvider()),
         ChangeNotifierProxyProvider<
           RiderSessionProvider,
           RiderDispatchProvider
@@ -93,6 +96,7 @@ class FastGoApp extends StatelessWidget {
         selector: (_, rider) => rider.isSignedIn,
         builder: (_, signedIn, _) => MaterialApp(
           navigatorKey: appNavigatorKey,
+          scaffoldMessengerKey: appMessengerKey,
           title: 'FastGo',
           debugShowCheckedModeBanner: false,
           theme: signedIn ? AppTheme.rider() : AppTheme.light(),

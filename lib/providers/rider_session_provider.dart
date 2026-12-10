@@ -1,16 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/app_navigator.dart';
 import '../services/api_session.dart';
 import '../services/rider_api.dart';
 
-/// Rider sign-in state, independent from the customer [AuthProvider]: a
-/// phone can hold both sessions and the rider console takes over the UI
-/// while this one is signed in.
+/// Rider session state, independent from the customer session: the rider
+/// console takes over the UI while this one is signed in.
+///
+/// There is no rider login screen. The shared login on app_backend answers
+/// with `user.role`, and [AuthProvider] hands rider sessions to [adopt].
 class RiderSessionProvider extends ChangeNotifier {
   RiderSessionProvider() {
     _session.onSessionExpired = _handleExpired;
@@ -24,14 +26,10 @@ class RiderSessionProvider extends ChangeNotifier {
 
   bool _isChecking = true;
   bool _isSignedIn = false;
-  bool _isLoading = false;
-  String? _error;
   Map<String, dynamic>? _user;
 
   bool get isChecking => _isChecking;
   bool get isSignedIn => _isSignedIn;
-  bool get isLoading => _isLoading;
-  String? get error => _error;
 
   /// Login payload user (`first_name`, `vehicle_type`, …) for instant
   /// greetings before `/rider/me` loads.
@@ -58,55 +56,45 @@ class RiderSessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> signIn(String email, String password) async {
-    _isLoading = true;
-    _error = null;
-    notifyListeners();
-    try {
-      final data = await RiderApi.login(email.trim(), password);
-      final access = data['access_token'] as String?;
-      if (access == null || access.isEmpty) {
-        throw const RiderApiException('Respuesta inválida del servidor');
-      }
-      await _session.saveTokens(access, data['refresh_token'] as String?);
-      final user = data['user'];
-      _user = user is Map ? Map<String, dynamic>.from(user) : null;
-      if (_user != null) {
-        await _storage.write(key: _keyUser, value: jsonEncode(_user));
-      }
-      _isSignedIn = true;
-      return true;
-    } catch (error) {
-      _error = _friendly(error);
-      return false;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+  /// Opens the rider console with a rider-scoped login [response]
+  /// (`{access_token, refresh_token, user}`, optionally under `data`).
+  Future<void> adopt(Map<String, dynamic> response) async {
+    final data = response['data'] is Map
+        ? Map<String, dynamic>.from(response['data'] as Map)
+        : response;
+    final access = data['access_token'] as String?;
+    if (access == null || access.isEmpty) {
+      throw Exception('Respuesta de inicio de sesión inválida');
     }
+    await _session.saveTokens(access, data['refresh_token'] as String?);
+    final user = data['user'];
+    _user = user is Map ? Map<String, dynamic>.from(user) : null;
+    if (_user != null) {
+      await _storage.write(key: _keyUser, value: jsonEncode(_user));
+    }
+    _isSignedIn = true;
+    notifyListeners();
   }
 
-  /// Revokes this device's rider session and returns to the previous app.
+  /// Revokes the rider's session and returns to the welcome screen.
   Future<void> signOut() async {
-    final refresh = await _session.refreshToken;
-    if (refresh != null && refresh.isNotEmpty) {
-      await RiderApi.logout(refresh);
-    }
+    // A refresh token that dies during logout is not an expiry to announce.
+    _isSignedIn = false;
+    await RiderApi.logout();
     await _clearLocal();
-    notifyListeners();
-  }
-
-  void clearError() {
-    if (_error == null) return;
-    _error = null;
     notifyListeners();
   }
 
   void _handleExpired() {
     if (!_isSignedIn) return;
     unawaited(_clearLocal());
-    _error = 'Tu sesión de repartidor terminó. Ingresa nuevamente.';
     notifyListeners();
     appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    appMessengerKey.currentState?.showSnackBar(
+      const SnackBar(
+        content: Text('Tu sesión de repartidor terminó. Ingresa nuevamente.'),
+      ),
+    );
   }
 
   Future<void> _clearLocal() async {
@@ -116,19 +104,5 @@ class RiderSessionProvider extends ChangeNotifier {
     try {
       await _storage.delete(key: _keyUser);
     } catch (_) {}
-  }
-
-  static String _friendly(Object error) {
-    if (error is RiderApiException) return error.message;
-    final text = '$error';
-    if (text.contains('TimeoutException')) {
-      return 'FastGo no respondió a tiempo. Revisa tu conexión.';
-    }
-    if (text.contains('SocketException') ||
-        text.contains('ClientException') ||
-        text.contains('Connection refused')) {
-      return 'No se pudo conectar con FastGo. Intenta de nuevo.';
-    }
-    return 'No pudimos iniciar sesión. Intenta de nuevo.';
   }
 }
