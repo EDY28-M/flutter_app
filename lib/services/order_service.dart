@@ -4,19 +4,21 @@ import 'api_client.dart';
 class OrderService {
   OrderService._();
 
-  /// Pulls the server `message` out of an error body, falling back to
-  /// [fallback] when the body isn't JSON or doesn't carry one.
-  static String _extractErrorMessage(String body, String fallback) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) {
-        final message = decoded['message'];
-        if (message is String && message.trim().isNotEmpty) return message;
-      }
-    } catch (_) {
-      // Not JSON; use the fallback below.
+  static Future<List<Map<String, dynamic>>> getHistory(String orderId) async {
+    final res = await ApiClient.get(
+      '/api/orders/$orderId/history',
+      useAuth: true,
+    );
+    if (res.statusCode != 200) {
+      throw Exception(
+        ApiClient.extractErrorMessage(
+          res.body,
+          'No se pudo consultar el seguimiento',
+        ),
+      );
     }
-    return fallback;
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    return List<Map<String, dynamic>>.from(decoded['data'] as List);
   }
 
   static Future<List<Map<String, dynamic>>> getMyOrders({
@@ -32,7 +34,10 @@ class OrderService {
     // callers (OrdersProvider) can show an error state instead of a
     // permanently empty "no orders" screen.
     throw Exception(
-      _extractErrorMessage(res.body, 'No se pudieron cargar tus pedidos'),
+      ApiClient.extractErrorMessage(
+        res.body,
+        'No se pudieron cargar tus pedidos',
+      ),
     );
   }
 
@@ -48,18 +53,23 @@ class OrderService {
       final inner = decoded['data'];
       return inner is Map<String, dynamic> ? inner : decoded;
     }
-    return null;
+    if (res.statusCode == 404) return null;
+    throw Exception(
+      ApiClient.extractErrorMessage(res.body, 'No se pudo consultar tu pedido'),
+    );
   }
 
   static Future<Map<String, dynamic>> createOrder({
     required String cartId,
     required String deliveryAddressId,
     String? notes,
+    double? expectedTotal,
   }) async {
     final body = {
       'cart_id': cartId,
       'delivery_address_id': deliveryAddressId,
-      if (notes != null) 'notes': notes,
+      'notes': ?notes,
+      'expected_total_amount': ?expectedTotal,
     };
     final res = await ApiClient.post('/api/orders', body: body, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -67,7 +77,67 @@ class OrderService {
       final inner = decoded['data'];
       return inner is Map<String, dynamic> ? inner : decoded;
     }
-    throw Exception(_extractErrorMessage(res.body, 'Error al crear pedido'));
+    throw Exception(
+      ApiClient.extractErrorMessage(res.body, 'Error al crear pedido'),
+    );
+  }
+
+  static Future<Map<String, dynamic>> quote({
+    required String cartId,
+    required String addressId,
+  }) async {
+    final res = await ApiClient.post(
+      '/api/checkout/quote',
+      useAuth: true,
+      body: {'cart_id': cartId, 'delivery_address_id': addressId},
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception(
+        ApiClient.extractErrorMessage(res.body, 'No se pudo cotizar tu pedido'),
+      );
+    }
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  static Future<Map<String, dynamic>?> getReview(String orderId) async {
+    final res = await ApiClient.get(
+      '/api/orders/$orderId/review',
+      useAuth: true,
+    );
+    if (res.statusCode != 200) {
+      throw Exception(
+        ApiClient.extractErrorMessage(
+          res.body,
+          'No se pudo consultar tu valoración',
+        ),
+      );
+    }
+    final data = (jsonDecode(res.body) as Map)['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  static Future<void> submitReview(
+    String orderId,
+    int rating,
+    String comment,
+  ) async {
+    final res = await ApiClient.post(
+      '/api/orders/$orderId/review',
+      useAuth: true,
+      body: {
+        'rating': rating,
+        if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+      },
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception(
+        ApiClient.extractErrorMessage(
+          res.body,
+          'No se pudo guardar tu valoración',
+        ),
+      );
+    }
   }
 
   /// Cancels an order via `PATCH /api/orders/:id/cancel`. Only succeeds
@@ -108,8 +178,10 @@ class OrderService {
     return {
       'success': false,
       'statusCode': res.statusCode,
-      'message':
-          (json['message'] as String?) ?? 'No se pudo cancelar el pedido',
+      'message': ApiClient.extractErrorMessage(
+        res.body,
+        'No se pudo cancelar el pedido',
+      ),
     };
   }
 }

@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
-import '../core/app_colors.dart';
+
+import '../core/app_theme.dart';
+import '../core/fastgo_colors.dart';
+import '../core/fastgo_type.dart';
 import '../services/address_service.dart';
+import '../widgets/fastgo_ui.dart';
 import 'address_form_screen.dart';
 
+/// Saved delivery addresses: pick the default one, edit or delete.
 class AddressesScreen extends StatefulWidget {
   const AddressesScreen({super.key});
 
@@ -13,6 +18,8 @@ class AddressesScreen extends StatefulWidget {
 class _AddressesScreenState extends State<AddressesScreen> {
   List<Map<String, dynamic>> _addresses = [];
   bool _loading = true;
+  bool _failed = false;
+  String? _busyId;
 
   @override
   void initState() {
@@ -21,202 +28,222 @@ class _AddressesScreenState extends State<AddressesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = _addresses.isEmpty;
+      _failed = false;
+    });
     try {
       final list = await AddressService.getMyAddresses();
+      if (!mounted) return;
       setState(() {
         _addresses = list;
         _loading = false;
       });
     } catch (_) {
-      setState(() => _loading = false);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
     }
+  }
+
+  String _reason(Object e, String fallback) {
+    final text = e.toString().replaceFirst('Exception: ', '').trim();
+    return text.isEmpty || text.length > 120 ? fallback : text;
   }
 
   Future<void> _setDefault(String id) async {
+    if (_busyId != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busyId = id);
     try {
       await AddressService.setDefault(id);
       await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dirección predeterminada actualizada'),
-            backgroundColor: AppColors.accentGreen,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Listo, es tu dirección predeterminada.')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_reason(e, 'No pudimos cambiarla. Intenta de nuevo.')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
     }
   }
 
-  Future<void> _delete(String id) async {
+  Future<void> _delete(Map<String, dynamic> address) async {
+    if (_busyId != null) return;
+    final colors = FastGoColors.of(context);
+    final id = address['id'] as String;
+    final label = address['label'] as String? ?? 'esta dirección';
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar dirección'),
-        content: const Text('¿Estás seguro de eliminar esta dirección?'),
+        title: Text(
+          '¿Eliminar $label?',
+          style: FastGoType.shopDisplay(22, color: colors.text),
+        ),
+        content: Text(
+          'Dejará de aparecer al confirmar tus pedidos.',
+          style: FastGoType.text(14, color: colors.textSecondary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+            child: const Text('Volver'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: colors.cancelled),
             child: const Text('Eliminar'),
           ),
         ],
       ),
     );
-    if (confirm != true || !mounted) return;
+    if (confirm != true || !mounted || _busyId != null) return;
 
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busyId = id);
     try {
       await AddressService.delete(id);
       await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dirección eliminada'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Dirección eliminada')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_reason(e, 'No pudimos eliminarla. Intenta de nuevo.')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
     }
+  }
+
+  Future<void> _openForm({Map<String, dynamic>? address}) async {
+    if (_busyId != null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AddressFormScreen(address: address)),
+    );
+    if (mounted) _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Direcciones de Entrega',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.slate700,
-          ),
-        ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : _addresses.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.location_off_outlined, size: 64, color: AppColors.slate400),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No tienes direcciones',
-                        style: TextStyle(color: AppColors.slate500, fontSize: 16),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Agrega una para recibir tus pedidos',
-                        style: TextStyle(color: AppColors.slate400, fontSize: 14),
-                      ),
-                      const SizedBox(height: 24),
-                      ElevatedButton.icon(
-                        onPressed: () => _navigateToForm(context),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Agregar dirección'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  color: AppColors.primary,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _addresses.length + 1,
-                    itemBuilder: (_, i) {
-                      if (i == _addresses.length) {
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: OutlinedButton.icon(
-                            onPressed: () => _navigateToForm(context),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Nueva dirección'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              side: const BorderSide(color: AppColors.primary),
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                            ),
-                          ),
-                        );
-                      }
-                      return _AddressCard(
-                        address: _addresses[i],
-                        onSetDefault: () => _setDefault(_addresses[i]['id'] as String),
-                        onEdit: () => _navigateToForm(context, address: _addresses[i]),
-                        onDelete: () => _delete(_addresses[i]['id'] as String),
-                      );
-                    },
-                  ),
-                ),
-      floatingActionButton: _addresses.isNotEmpty
-          ? FloatingActionButton.extended(
-              onPressed: () => _navigateToForm(context),
-              backgroundColor: AppColors.primary,
-              icon: const Icon(Icons.add),
-              label: const Text('Nueva'),
-            )
-          : null,
-    );
-  }
+    final colors = FastGoColors.of(context);
+    final padding = FastGoUi.pagePadding(context);
 
-  Future<void> _navigateToForm(BuildContext context, {Map<String, dynamic>? address}) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => AddressFormScreen(address: address),
+    Widget content;
+    if (_loading) {
+      content = const FastGoLoading();
+    } else if (_failed && _addresses.isEmpty) {
+      content = FastGoEmptyState(
+        icon: Icons.error_outline,
+        title: 'No cargaron tus direcciones',
+        message: 'Revisa tu conexión e inténtalo otra vez.',
+        onRetry: _load,
+      );
+    } else if (_addresses.isEmpty) {
+      content = const FastGoEmptyState(
+        icon: Icons.location_off_outlined,
+        title: 'Aún no tienes direcciones',
+        message: 'Agrega una para recibir tus pedidos donde estés.',
+      );
+    } else {
+      content = RefreshIndicator(
+        onRefresh: _load,
+        color: colors.accent,
+        child: ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(padding.left, 4, padding.right, 24),
+          itemCount: _addresses.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (_, i) {
+            final address = _addresses[i];
+            final id = address['id'] as String?;
+            return _AddressCard(
+              key: ValueKey(id ?? i),
+              address: address,
+              busy: _busyId != null,
+              onSetDefault: id == null ? null : () => _setDefault(id),
+              onEdit: () => _openForm(address: address),
+              onDelete: id == null ? null : () => _delete(address),
+            );
+          },
+        ),
+      );
+    }
+
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                padding.left - 4,
+                4,
+                padding.right,
+                0,
+              ),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: FastGoBackButton(),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FastGoPageTitle('Direcciones', size: 30),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Elige dónde quieres recibir tu pedido.',
+                    style: FastGoType.text(14, color: colors.textSecondary),
+                  ),
+                  if (_failed && _addresses.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('No se pudo actualizar. Reintentar'),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(child: content),
+          ],
+        ),
       ),
+      bottomNavigationBar: _loading
+          ? null
+          : FastGoBottomBar(
+              child: FastGoPrimaryButton(
+                label: '+ Agregar nueva dirección',
+                onPressed: _busyId == null ? () => _openForm() : null,
+              ),
+            ),
     );
-    if (mounted) _load();
   }
 }
 
 class _AddressCard extends StatelessWidget {
   final Map<String, dynamic> address;
-  final VoidCallback onSetDefault;
+  final bool busy;
+  final VoidCallback? onSetDefault;
   final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   const _AddressCard({
+    super.key,
     required this.address,
+    required this.busy,
     required this.onSetDefault,
     required this.onEdit,
     required this.onDelete,
@@ -224,92 +251,143 @@ class _AddressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = address['label'] as String? ?? 'Sin etiqueta';
-    final line1 = address['address_line1'] as String? ?? '';
-    final district = address['district'] as String? ?? '';
-    final city = address['city'] as String? ?? '';
+    final colors = FastGoColors.of(context);
+    final label = (address['label'] as String?)?.trim();
+    final line = [
+      address['address_line1'],
+      address['address_line2'],
+      address['district'],
+      address['city'],
+    ].whereType<String>().where((v) => v.trim().isNotEmpty).join(', ');
+    final reference = (address['reference'] as String?)?.trim();
     final isDefault = address['is_default'] == true;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDefault ? AppColors.primary : const Color(0xFFE2E8F0),
-          width: isDefault ? 2 : 1,
+    Widget action(String text, VoidCallback? onTap, {Color? color}) {
+      return TextButton(
+        onPressed: busy ? null : onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: color ?? colors.accentText,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(44, 44),
+          textStyle: FastGoType.text(14, weight: FontWeight.w600),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+        child: Text(text),
+      );
+    }
+
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: busy ? .6 : 1,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 6),
+        decoration: BoxDecoration(
+          color: FastGoColors.of(context).surface,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(
+            color: isDefault
+                ? colors.accent.withValues(alpha: .4)
+                : colors.line,
+            width: 1,
           ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.location_on_outlined,
-                  color: isDefault ? AppColors.primary : AppColors.slate500,
-                  size: 24,
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: .08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    label?.toLowerCase() == 'casa'
+                        ? Icons.home_outlined
+                        : label?.toLowerCase() == 'trabajo'
+                        ? Icons.work_outline
+                        : Icons.location_on_outlined,
+                    color: colors.accentText,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: isDefault ? AppColors.primary : AppColors.slate700,
-                    ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        label == null || label.isEmpty ? 'Dirección' : label,
+                        style: FastGoType.text(
+                          16,
+                          weight: FontWeight.w600,
+                          color: colors.text,
+                        ),
+                      ),
+                      if (isDefault)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: colors.accentText.withValues(alpha: .55),
+                            ),
+                          ),
+                          child: Text(
+                            'Predeterminada',
+                            style: FastGoType.text(
+                              11,
+                              weight: FontWeight.w600,
+                              color: colors.accentText,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                if (isDefault)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      'Predeterminada',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
+                IconButton(
+                  tooltip: 'Editar dirección',
+                  onPressed: busy ? null : onEdit,
+                  icon: Icon(Icons.edit_outlined, color: colors.textSecondary),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              '$line1, $district, $city',
-              style: TextStyle(color: AppColors.slate500, fontSize: 14),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (!isDefault)
-                  TextButton(
-                    onPressed: onSetDefault,
-                    child: const Text('Usar como predeterminada'),
+            if (line.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text(
+                  line,
+                  style: FastGoType.text(
+                    14,
+                    height: 1.4,
+                    color: FastGoColors.of(context).textSecondary,
                   ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: onEdit,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
-                  onPressed: onDelete,
+              ),
+            ],
+            if (reference != null && reference.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                'Ref. $reference',
+                style: FastGoType.text(
+                  13,
+                  color: FastGoColors.of(context).textSecondary,
                 ),
+              ),
+            ],
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                if (!isDefault) action('Usar por defecto', onSetDefault),
+                action('Eliminar', onDelete, color: colors.cancelled),
               ],
             ),
           ],

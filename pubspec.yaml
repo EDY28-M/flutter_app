@@ -44,6 +44,15 @@ dependencies:
   # Socket.IO v3.x client targets Socket.IO server v4.7+ (app_backend runs
   # socket.io 4.8.3), unlike v2.x which only covers up to server v4.6.
   socket_io_client: ^3.1.6
+  maplibre: ^0.4.1
+  geolocator: ^14.0.2
+  url_launcher: ^6.3.3
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
+  flutter_local_notifications: ^23.0.4
+  lottie: ^3.8.2
+  ticketcher: ^2.4.0
+  flutter_animate: ^4.5.2
 
 dev_dependencies:
   flutter_test:
@@ -74,6 +83,8 @@ flutter:
   assets:
     - public/
     - assets/photos/
+    - assets/brand/
+    - assets/animations/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

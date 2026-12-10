@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../core/app_colors.dart';
+
+import '../core/app_theme.dart';
+import '../core/fastgo_colors.dart';
+import '../core/fastgo_type.dart';
 import '../providers/orders_provider.dart';
+import '../providers/shell_navigation.dart';
 import '../services/address_service.dart';
 import '../services/order_service.dart';
+import '../widgets/bottom_nav_bar.dart';
+import '../widgets/fastgo_ui.dart';
 import 'address_form_screen.dart';
+import 'orders_screen.dart';
 
+/// "Confirmar pedido": pick where to deliver, review the order and the
+/// delivery fee, confirm.
 class CheckoutScreen extends StatefulWidget {
   final Map<String, dynamic> cart;
   final VoidCallback onSuccess;
-
   const CheckoutScreen({
     super.key,
     required this.cart,
     required this.onSuccess,
   });
-
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
 }
@@ -25,6 +32,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Map<String, dynamic>? _selectedAddress;
   bool _loading = true;
   bool _placing = false;
+  double? _deliveryFee;
+  bool _quoting = false;
+  String? _quoteError;
+  String? _loadError;
+  double? _quotedTotal;
+  double? _quotedSubtotal;
+  bool _coverageVerified = false;
+  int _quoteGeneration = 0;
 
   @override
   void initState() {
@@ -33,72 +48,136 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     try {
       final list = await AddressService.getMyAddresses();
-      Map<String, dynamic>? def;
-      try {
-        def = list.firstWhere((a) => a['is_default'] == true);
-      } catch (_) {
-        def = list.isNotEmpty ? list.first : null;
+      Map<String, dynamic>? selected;
+      final previousId = _selectedAddress?['id'];
+      for (final address in list) {
+        if (previousId != null && address['id'] == previousId) {
+          selected = address;
+          break;
+        }
       }
+      if (selected == null) {
+        for (final address in list) {
+          if (address['is_default'] == true) {
+            selected = address;
+            break;
+          }
+        }
+      }
+      if (selected == null && list.isNotEmpty) selected = list.first;
       if (!mounted) return;
       setState(() {
         _addresses = list;
-        _selectedAddress = def;
+        _selectedAddress = selected;
         _loading = false;
       });
+      await _quoteDelivery();
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = 'No pudimos cargar tus direcciones. Revisa tu conexión.';
+        });
+      }
+    }
+  }
+
+  Future<void> _quoteDelivery() async {
+    final generation = ++_quoteGeneration;
+    final addressId = _selectedAddress?['id']?.toString();
+    final cartId = widget.cart['id']?.toString();
+    if (mounted) {
+      setState(() {
+        _quoting = addressId != null && cartId != null && cartId.isNotEmpty;
+        _deliveryFee = null;
+        _quotedTotal = null;
+        _quotedSubtotal = null;
+        _coverageVerified = false;
+        _quoteError = (cartId == null || cartId.isEmpty)
+            ? 'No se pudo identificar tu carrito.'
+            : null;
+      });
+    }
+    if (addressId == null || cartId == null || cartId.isEmpty) return;
+    try {
+      final quote = await OrderService.quote(
+        cartId: cartId,
+        addressId: addressId,
+      );
+      if (!mounted || generation != _quoteGeneration) return;
+      setState(() {
+        _deliveryFee = FastGoUi.number(quote['delivery_fee_amount']);
+        _quotedTotal = FastGoUi.number(quote['total_amount']);
+        _quotedSubtotal = FastGoUi.number(quote['subtotal']);
+        _coverageVerified = quote['coverage_verified'] == true;
+        _quoting = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _quoteGeneration) return;
+      setState(() {
+        _deliveryFee = null;
+        _quoteError = e is Exception
+            ? e.toString().replaceFirst('Exception: ', '')
+            : 'No se pudo cotizar el pedido.';
+        _quoting = false;
+      });
     }
   }
 
   Future<void> _placeOrder() async {
-    if (_placing) return; // Guard against double-tap firing two orders.
-
-    if (_selectedAddress == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Selecciona una dirección de entrega'),
-          backgroundColor: Colors.orange,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    if (_placing || _quoting || _quotedTotal == null || _quoteError != null) {
       return;
     }
-
+    final cartId = widget.cart['id']?.toString();
+    final addressId = _selectedAddress?['id']?.toString();
+    if (cartId == null || cartId.isEmpty) {
+      _message('No se pudo identificar tu carrito.');
+      return;
+    }
+    if (addressId == null || addressId.isEmpty) {
+      _message('Elige una dirección de entrega.');
+      return;
+    }
     setState(() => _placing = true);
     try {
-      await OrderService.createOrder(
-        cartId: widget.cart['id'] as String,
-        deliveryAddressId: _selectedAddress!['id'] as String,
+      final res = await OrderService.createOrder(
+        cartId: cartId,
+        deliveryAddressId: addressId,
+        expectedTotal: _quotedTotal,
       );
-      if (mounted) {
-        // Refresh "Pedidos" before navigating there so it shows the new
-        // order instead of whatever it last loaded.
-        context.read<OrdersProvider>().load(silent: true);
-      }
       widget.onSuccess();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('¡Pedido creado correctamente!'),
-            backgroundColor: AppColors.accentGreen,
-            behavior: SnackBarBehavior.floating,
+      if (!mounted) return;
+      context.read<OrdersProvider>().load(silent: true);
+      context.read<ShellNavigation>().goTo(NavItem.orders);
+      _message('¡Listo! Tu pedido fue enviado a la tienda.');
+      final createdId =
+          res['id'] ??
+          (res['data'] is Map ? res['data']['id'] : null) ??
+          (res['order'] is Map ? res['order']['id'] : null);
+      final navigator = Navigator.of(context);
+      navigator.popUntil((route) => route.isFirst);
+      if (createdId != null) {
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => OrderDetailScreen(orderId: '$createdId'),
           ),
         );
-        Navigator.pop(context, true);
       }
     } catch (e) {
+      final reason = e.toString().replaceFirst('Exception: ', '').trim();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+        _message(
+          reason.isEmpty || reason.length > 140
+              ? 'No se pudo crear el pedido. Intenta de nuevo.'
+              : reason,
         );
+        await _quoteDelivery();
       }
     } finally {
       if (mounted) setState(() => _placing = false);
@@ -108,278 +187,539 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _addAddress() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => const AddressFormScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const AddressFormScreen()),
     );
     if (mounted) _load();
   }
 
+  void _message(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
   @override
   Widget build(BuildContext context) {
-    final items = widget.cart['items'] as List? ?? [];
-    final subtotal = (widget.cart['subtotal'] as num?)?.toDouble() ?? 0.0;
-    final storeName = widget.cart['store_name'] as String? ?? '';
+    final colors = FastGoColors.of(context);
+    final padding = FastGoUi.pagePadding(context);
+    final items = (widget.cart['items'] as List? ?? [])
+        .whereType<Map>()
+        .toList();
+    final subtotal = FastGoUi.number(widget.cart['subtotal']);
+    final storeName = widget.cart['store_name'] as String?;
+    final total = _quotedTotal;
+    final canPlace =
+        !_placing &&
+        _selectedAddress != null &&
+        _quotedTotal != null &&
+        _quoteError == null &&
+        !_quoting;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Confirmar pedido',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.slate700,
-          ),
-        ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        bottom: false,
+        child: _loading
+            ? const FastGoLoading()
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_loadError!, textAlign: TextAlign.center),
+                      TextButton(
+                        onPressed: _load,
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : ListView(
+                padding: EdgeInsets.fromLTRB(
+                  padding.left,
+                  4,
+                  padding.right,
+                  28,
+                ),
                 children: [
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: FastGoBackButton(),
+                  ),
+                  const FastGoPageTitle('Confirmar pedido', size: 36),
+                  const SizedBox(height: 22),
                   Text(
-                    'Dirección de entrega',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.slate500,
+                    'Entregar en',
+                    style: FastGoType.text(
+                      14,
+                      weight: FontWeight.w600,
+                      color: FastGoColors.of(context).textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   if (_addresses.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        'Aún no tienes direcciones guardadas. Agrega una para recibir tu pedido.',
+                        style: FastGoType.text(
+                          14,
+                          height: 1.45,
+                          color: colors.textSecondary,
+                        ),
                       ),
-                      child: Column(
-                        children: [
-                          Icon(Icons.location_off_outlined, size: 48, color: AppColors.slate400),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No tienes direcciones',
-                            style: TextStyle(color: AppColors.slate500),
+                    )
+                  else
+                    for (final address in _addresses)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _AddressOption(
+                          address: address,
+                          selected: _selectedAddress?['id'] == address['id'],
+                          onTap: () {
+                            if (_placing ||
+                                _selectedAddress?['id'] == address['id']) {
+                              return;
+                            }
+                            setState(() => _selectedAddress = address);
+                            _quoteDelivery();
+                          },
+                        ),
+                      ),
+                  _DashedButton(
+                    label: _addresses.isEmpty
+                        ? 'Agregar dirección'
+                        : 'Agregar otra dirección',
+                    onTap: () {
+                      if (!_placing) _addAddress();
+                    },
+                  ),
+                  const SizedBox(height: 26),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        'Tu pedido',
+                        style: FastGoType.shopDisplay(
+                          19,
+                          color: colors.text,
+                          tracking: -0.02,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      if (storeName != null)
+                        Expanded(
+                          child: Text(
+                            storeName,
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: FastGoType.text(
+                              13,
+                              color: FastGoColors.of(context).textSecondary,
+                            ),
                           ),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: _addAddress,
-                            icon: const Icon(Icons.add),
-                            label: const Text('Agregar dirección'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              side: const BorderSide(color: AppColors.primary),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final item in items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${item['qty'] ?? 1} ×  ',
+                                    style: FastGoType.text(
+                                      15,
+                                      tabular: true,
+                                      color: FastGoColors.of(
+                                        context,
+                                      ).textSecondary,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: '${item['name'] ?? 'Producto'}',
+                                  ),
+                                ],
+                              ),
+                              style: FastGoType.text(15, color: colors.text),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            FastGoUi.money(
+                              item['line_total'] ??
+                                  FastGoUi.number(item['unit_price']) *
+                                      FastGoUi.number(item['qty'] ?? 1),
+                            ),
+                            style: FastGoType.text(
+                              15,
+                              tabular: true,
+                              color: colors.text,
                             ),
                           ),
                         ],
                       ),
-                    )
-                  else
-                    ..._addresses.map((a) => _AddressOption(
-                          address: a,
-                          isSelected: _selectedAddress?['id'] == a['id'],
-                          onTap: () => setState(() => _selectedAddress = a),
-                        )),
+                    ),
+                  const SizedBox(height: 4),
+                  const FastGoDashedLine(),
+                  const SizedBox(height: 12),
+                  if (_quotedSubtotal != null &&
+                      (_quotedSubtotal! - subtotal).abs() > .009)
+                    Text(
+                      'Los precios se actualizaron. Subtotal vigente: ${FastGoUi.money(_quotedSubtotal)}',
+                      style: TextStyle(color: colors.accentText),
+                    ),
+                  if (_quotedTotal != null && !_coverageVerified)
+                    const Text(
+                      'La cobertura de esta dirección aún no está verificada.',
+                    ),
                   const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _addAddress,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Nueva dirección'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primary,
-                      side: const BorderSide(color: AppColors.primary),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Resumen',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.slate500,
-                    ),
+                  const Text('Forma de pago: efectivo al recibir'),
+                  _FeeRow(
+                    quoting: _quoting,
+                    fee: _deliveryFee,
+                    error: _quoteError,
+                    onRetry: _quoteDelivery,
                   ),
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          storeName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: AppColors.slate700,
-                          ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        'Total',
+                        style: FastGoType.text(
+                          16,
+                          weight: FontWeight.w600,
+                          color: colors.text,
                         ),
-                        const SizedBox(height: 12),
-                        ...items.map<Widget>((i) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${i['qty']}x ${i['name']}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: AppColors.slate500, fontSize: 14),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'S/ ${((i['line_total'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.slate700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )),
-                        const Divider(),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Subtotal', style: TextStyle(color: AppColors.slate500)),
-                            Text('S/ ${subtotal.toStringAsFixed(2)}', style: const TextStyle(color: AppColors.slate500)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Envío', style: TextStyle(color: AppColors.slate500)),
-                            Text('Gratis', style: TextStyle(color: AppColors.accentGreen, fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                        const Divider(),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Total', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                            Text(
-                              'S/ ${subtotal.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 20,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      onPressed: (_placing || _addresses.isEmpty) ? null : _placeOrder,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 2,
                       ),
-                      child: _placing
-                          ? const SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text(
-                              'Confirmar pedido',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                            ),
-                    ),
+                      Text(
+                        total == null ? '—' : FastGoUi.money(total),
+                        style: FastGoType.shopDisplay(
+                          26,
+                          color: colors.text,
+                          tracking: -0.02,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
+              ),
+      ),
+      bottomNavigationBar: _loading || _loadError != null
+          ? null
+          : FastGoBottomBar(
+              child: FastGoPrimaryButton(
+                label: 'Confirmar pedido',
+                trailing: total == null ? null : FastGoUi.money(total),
+                loading: _placing,
+                onPressed: canPlace ? _placeOrder : null,
               ),
             ),
     );
   }
 }
 
+class _FeeRow extends StatelessWidget {
+  final bool quoting;
+  final double? fee;
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _FeeRow({
+    required this.quoting,
+    required this.fee,
+    required this.error,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final free = !quoting && error == null && fee != null && fee! <= 0;
+    final value = quoting
+        ? 'Cotizando…'
+        : error != null || fee == null
+        ? 'No disponible'
+        : free
+        ? 'Gratis'
+        : FastGoUi.money(fee);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Envío',
+              style: FastGoType.text(
+                15,
+                color: FastGoColors.of(context).textSecondary,
+              ),
+            ),
+            Text(
+              value,
+              style: FastGoType.text(
+                15,
+                weight: free ? FontWeight.w700 : FontWeight.w400,
+                tabular: true,
+                color: free ? colors.accentText : colors.text,
+              ),
+            ),
+          ],
+        ),
+        if (error != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  error!,
+                  style: FastGoType.text(13, color: colors.cancelled),
+                ),
+              ),
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.accentText,
+                  textStyle: FastGoType.text(14, weight: FontWeight.w700),
+                ),
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 class _AddressOption extends StatelessWidget {
   final Map<String, dynamic> address;
-  final bool isSelected;
+  final bool selected;
   final VoidCallback onTap;
-
   const _AddressOption({
     required this.address,
-    required this.isSelected,
+    required this.selected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final label = address['label'] as String? ?? 'Sin etiqueta';
-    final line1 = address['address_line1'] as String? ?? '';
-    final district = address['district'] as String? ?? '';
-    final city = address['city'] as String? ?? '';
+    final colors = FastGoColors.of(context);
+    final label = address['label'] as String? ?? 'Dirección';
+    final line = [
+      address['address_line1'],
+      address['district'],
+    ].whereType<String>().where((v) => v.trim().isNotEmpty).join(', ');
+    final reference = (address['reference'] as String?)?.trim();
+    final isDefault = address['is_default'] == true;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
-            width: isSelected ? 2 : 1,
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      child: FastGoPressable(
+        onTap: onTap,
+        semanticLabel: '$label${line.isEmpty ? '' : ', $line'}',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+          decoration: BoxDecoration(
+            color: FastGoColors.of(context).surface,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(
+              color: selected
+                  ? colors.accentText
+                  : FastGoColors.of(context).lineStrong,
+              width: 1.5,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.primary : AppColors.slate400,
-              size: 24,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isSelected ? AppColors.primary : AppColors.slate700,
-                    ),
-                  ),
-                  Text(
-                    '$line1, $district, $city',
-                    style: TextStyle(color: AppColors.slate500, fontSize: 13),
-                  ),
-                ],
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: _Radio(selected: selected),
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          label,
+                          style: FastGoType.text(
+                            16,
+                            weight: FontWeight.w600,
+                            color: colors.text,
+                          ),
+                        ),
+                        if (isDefault)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: colors.accentText.withValues(alpha: .55),
+                              ),
+                            ),
+                            child: Text(
+                              'Predeterminada',
+                              style: FastGoType.text(
+                                11,
+                                weight: FontWeight.w600,
+                                color: colors.accentText,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (line.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        line,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: FastGoType.text(
+                          14,
+                          color: FastGoColors.of(context).textSecondary,
+                        ),
+                      ),
+                    ],
+                    if (reference != null && reference.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ref. $reference',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: FastGoType.text(
+                          13,
+                          color: FastGoColors.of(context).textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _Radio extends StatelessWidget {
+  final bool selected;
+
+  const _Radio({required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      width: 20,
+      height: 20,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected
+              ? colors.accent
+              : FastGoColors.of(context).textSecondary,
+          width: 2,
+        ),
+      ),
+      child: AnimatedScale(
+        scale: selected ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.accent,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _DashedButton({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    return FastGoPressable(
+      onTap: onTap,
+      semanticLabel: label,
+      child: CustomPaint(
+        painter: const _DashedRRectPainter(),
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: Text(
+              label,
+              style: FastGoType.text(
+                14,
+                weight: FontWeight.w600,
+                color: colors.accentText,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  const _DashedRRectPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFC8B9AD)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          const Radius.circular(AppRadius.md),
+        ).deflate(.5),
+      );
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        canvas.drawPath(metric.extractPath(distance, distance + 5), paint);
+        distance += 9;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

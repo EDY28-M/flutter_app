@@ -39,18 +39,6 @@ class CartService {
     return [];
   }
 
-  static String _extractErrorMessage(String body, String fallback) {
-    final decoded = _decodeBody(body);
-    if (decoded is! Map<String, dynamic>) {
-      return fallback;
-    }
-    final message = decoded['message'];
-    if (message is String && message.trim().isNotEmpty) {
-      return message;
-    }
-    return fallback;
-  }
-
   static Map<String, dynamic> parseCartResponseBody(String body) {
     return _extractDataMap(body);
   }
@@ -64,13 +52,15 @@ class CartService {
     String branchId,
   ) async {
     final res = await ApiClient.get(
-      '/api/carts/current?store_id=$storeId&branch_id=$branchId',
+      '/api/carts/current?store_id=${Uri.encodeQueryComponent(storeId)}&branch_id=${Uri.encodeQueryComponent(branchId)}',
       useAuth: true,
     );
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return parseCartResponseBody(res.body);
     }
-    return {'items': [], 'subtotal': 0.0, 'total': 0.0, 'store_name': null};
+    throw Exception(
+      ApiClient.extractErrorMessage(res.body, 'Error al cargar el carrito'),
+    );
   }
 
   static Future<Map<String, dynamic>> getMyCarts() async {
@@ -78,7 +68,9 @@ class CartService {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return {'carts': parseCartsResponseBody(res.body)};
     }
-    return {'carts': []};
+    throw Exception(
+      ApiClient.extractErrorMessage(res.body, 'Error al cargar tus carritos'),
+    );
   }
 
   static Future<Map<String, dynamic>> addItem({
@@ -96,8 +88,8 @@ class CartService {
       'catalog_item_id': catalogItemId,
       'branch_catalog_item_id': branchCatalogItemId,
       'qty': qty,
-      if (variantId != null) 'variant_id': variantId,
-      if (notes != null) 'notes': notes,
+      'variant_id': ?variantId,
+      'notes': ?notes,
     };
     final res = await ApiClient.post(
       '/api/carts/items',
@@ -108,7 +100,7 @@ class CartService {
       return parseCartResponseBody(res.body);
     }
     throw Exception(
-      _extractErrorMessage(res.body, 'Error al agregar al carrito'),
+      ApiClient.extractErrorMessage(res.body, 'Error al agregar al carrito'),
     );
   }
 
@@ -132,7 +124,7 @@ class CartService {
       return parseCartResponseBody(res.body);
     }
     throw Exception(
-      _extractErrorMessage(res.body, 'Error al actualizar carrito'),
+      ApiClient.extractErrorMessage(res.body, 'Error al actualizar carrito'),
     );
   }
 
@@ -145,7 +137,10 @@ class CartService {
       return parseCartResponseBody(res.body);
     }
     throw Exception(
-      _extractErrorMessage(res.body, 'Error al eliminar producto del carrito'),
+      ApiClient.extractErrorMessage(
+        res.body,
+        'Error al eliminar producto del carrito',
+      ),
     );
   }
 }

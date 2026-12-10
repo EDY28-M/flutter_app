@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../core/fastgo_type.dart';
+import '../widgets/fastgo_backdrop.dart';
 import 'auth_wrapper.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -18,20 +21,23 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _goOpacity;
   late Animation<Offset> _goSlide;
   late Animation<double> _outOpacity;
+  Timer? _goTimer;
+  Timer? _outTimer;
+  Timer? _navTimer;
 
   @override
   void initState() {
     super.initState();
     _fastController = AnimationController(
-      duration: const Duration(milliseconds: 600),
+      duration: const Duration(milliseconds: 260),
       vsync: this,
     );
     _goController = AnimationController(
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 300),
       vsync: this,
     );
     _outController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 250),
       vsync: this,
     );
 
@@ -58,23 +64,24 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _fastController.forward();
-    Future.delayed(const Duration(milliseconds: 250), () {
-      _goController.forward();
+    _goTimer = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) _goController.forward();
     });
 
-    Future.delayed(const Duration(milliseconds: 3200), () {
+    _outTimer = Timer(const Duration(milliseconds: 650), () {
       if (mounted) _outController.forward();
     });
 
-    Future.delayed(const Duration(milliseconds: 4200), () {
+    _navTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (_, __, ___) => const AuthWrapper(),
-            transitionsBuilder: (_, animation, __, child) {
+            pageBuilder: (_, _, _) =>
+                const FastGoBackdrop(child: AuthWrapper()),
+            transitionsBuilder: (_, animation, _, child) {
               return FadeTransition(opacity: animation, child: child);
             },
-            transitionDuration: const Duration(milliseconds: 400),
+            transitionDuration: const Duration(milliseconds: 250),
           ),
         );
       }
@@ -83,6 +90,9 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
+    _goTimer?.cancel();
+    _outTimer?.cancel();
+    _navTimer?.cancel();
     _fastController.dispose();
     _goController.dispose();
     _outController.dispose();
@@ -96,7 +106,7 @@ class _SplashScreenState extends State<SplashScreen>
         width: double.infinity,
         height: double.infinity,
         decoration: const BoxDecoration(
-          color: Color(0xFF0D0D0D),
+          color: Color(0xFFFAF5EF),
         ),
         child: Center(
           child: FadeTransition(
@@ -109,8 +119,8 @@ class _SplashScreenState extends State<SplashScreen>
                   opacity: _fastOpacity,
                   child: Text(
                     'Fast',
-                    style: GoogleFonts.publicSans(
-                      color: Colors.white,
+                    style: FastGoType.publicSans(
+                      color: const Color(0xFF241B17),
                       fontSize: 56,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
@@ -123,8 +133,8 @@ class _SplashScreenState extends State<SplashScreen>
                     opacity: _goOpacity,
                     child: Text(
                       'Go',
-                      style: GoogleFonts.publicSans(
-                        color: const Color(0xFFEC5B13),
+                      style: FastGoType.publicSans(
+                        color: const Color(0xFFD3420C),
                         fontSize: 56,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,

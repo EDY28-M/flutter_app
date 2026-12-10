@@ -11,5 +11,7 @@ void main() {
 
     // Verify that the app builds and renders without crashing.
     expect(find.byType(MaterialApp), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 5000));
+    await tester.pump();
   });
 }

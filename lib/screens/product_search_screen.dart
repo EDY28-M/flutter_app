@@ -1,281 +1,526 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import '../core/app_colors.dart';
-import '../services/store_service.dart';
-import '../widgets/product_detail_sheet.dart';
 
+import '../controllers/product_search_controller.dart';
+import '../core/app_theme.dart';
+import '../core/fastgo_colors.dart';
+import '../core/fastgo_type.dart';
+import '../models/search_product_item.dart';
+import '../widgets/cart_summary_bar.dart';
+import '../widgets/fastgo_ui.dart';
+import '../widgets/product_detail_sheet.dart';
+import 'store_categories_screen.dart';
+
+typedef ProductSearchLoader =
+    Future<List<Map<String, dynamic>>> Function(String query, {int limit});
+
+/// Searches the available catalog through the local index and API fallback,
+/// with starter queries.
 class ProductSearchScreen extends StatefulWidget {
-  const ProductSearchScreen({super.key});
+  final ProductSearchLoader? searchLoader;
+
+  const ProductSearchScreen({super.key, this.searchLoader});
 
   @override
   State<ProductSearchScreen> createState() => _ProductSearchScreenState();
 }
 
 class _ProductSearchScreenState extends State<ProductSearchScreen> {
-  final TextEditingController _controller = TextEditingController();
-  Timer? _debounce;
+  static const _suggestions = ['Tacacho', 'Pollo', 'Café', 'Arroz'];
 
-  List<Map<String, dynamic>> _results = [];
-  bool _loading = false;
+  final TextEditingController _textController = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  late final ProductSearchController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    final customLoader = widget.searchLoader;
+    _searchController = ProductSearchController(
+      remoteLoader: customLoader == null
+          ? null
+          : (
+              String query, {
+              int limit = ProductSearchController.defaultSearchLimit,
+            }) async {
+              final raw = await customLoader(query, limit: limit);
+              return raw.map(SearchProductItem.fromJson).toList(growable: false);
+            },
+      useLocalIndex: true,
+    );
+    if (customLoader == null) {
+      _searchController.initialize();
+    }
+  }
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
+    _searchController.dispose();
+    _textController.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _searchNow(String query) async {
-    final q = query.trim();
-    if (q.isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        _results = [];
-        _loading = false;
-      });
-      return;
-    }
-
-    setState(() => _loading = true);
-    try {
-      final data = await StoreService.searchProducts(q, limit: 60);
-      if (!mounted) return;
-      setState(() {
-        _results = data;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    }
+  void _useSuggestion(String value) {
+    _textController.text = value;
+    _textController.selection = TextSelection.collapsed(offset: value.length);
+    _searchController.submitQuery(value);
   }
 
-  void _onChanged(String value) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 320), () {
-      _searchNow(value);
-    });
+  void _onClear() {
+    _textController.clear();
+    _searchController.clear();
+    _focus.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasQuery = _controller.text.trim().isNotEmpty;
+    final padding = FastGoUi.pagePadding(context);
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.slate700),
-          onPressed: () => Navigator.pop(context),
-        ),
-        titleSpacing: 0,
-        title: Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: Container(
-            height: 44,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: TextField(
-              controller: _controller,
-              autofocus: true,
-              onChanged: _onChanged,
-              onSubmitted: _searchNow,
-              decoration: InputDecoration(
-                hintText: 'Buscar productos, tienda, catalogo...',
-                hintStyle: TextStyle(color: AppColors.slate400),
-                prefixIcon: const Icon(Icons.search_rounded, color: AppColors.slate500),
-                suffixIcon: hasQuery
-                    ? IconButton(
-                        icon: const Icon(Icons.close_rounded, color: AppColors.slate500),
-                        onPressed: () {
-                          _controller.clear();
-                          _searchNow('');
-                        },
-                      )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-              ),
-            ),
-          ),
-        ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : !hasQuery
-              ? _buildHelpState()
-              : _results.isEmpty
-                  ? _buildEmptyState()
-                  : RefreshIndicator(
-                      onRefresh: () => _searchNow(_controller.text),
-                      color: AppColors.primary,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _results.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (_, i) => _SearchProductCard(item: _results[i]),
-                      ),
-                    ),
-    );
-  }
-
-  Widget _buildHelpState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+      body: SafeArea(
+        bottom: false,
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.manage_search_rounded, size: 60, color: AppColors.slate300),
-            const SizedBox(height: 14),
-            Text(
-              'Busca en toda la tienda',
-              style: TextStyle(
-                color: AppColors.slate700,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
+            RepaintBoundary(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding.left - 4,
+                      4,
+                      padding.right,
+                      0,
+                    ),
+                    child: const Align(
+                      alignment: Alignment.centerLeft,
+                      child: FastGoBackButton(),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding.left,
+                      2,
+                      padding.right,
+                      14,
+                    ),
+                    child: const FastGoPageTitle(
+                      '¿Qué buscas hoy?',
+                      highlight: 'buscas',
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding.left,
+                      0,
+                      padding.right,
+                      18,
+                    ),
+                    child: _SearchField(
+                      controller: _textController,
+                      focusNode: _focus,
+                      onChanged: _searchController.onQueryChanged,
+                      onSubmitted: _searchController.submitQuery,
+                      onClear: _onClear,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Escribe nombre de producto, catalogo o tienda.\nEjemplo: broaster, comida, gaseosa.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.slate500, fontSize: 14, height: 1.35),
+            Expanded(
+              child: ValueListenableBuilder<ProductSearchState>(
+                valueListenable: _searchController,
+                builder: (context, state, _) {
+                  final colors = FastGoColors.of(context);
+                  if (state.isIdle) {
+                    return _Suggestions(
+                      items: _suggestions,
+                      onPick: _useSuggestion,
+                    );
+                  }
+                  if (state.loading && state.results.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.only(top: 40),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: FastGoLoading(),
+                      ),
+                    );
+                  }
+                  if (state.error != null && !state.loading) {
+                    return FastGoEmptyState(
+                      icon: Icons.cloud_off_rounded,
+                      title: 'No pudimos buscar',
+                      message: state.error!,
+                      onRetry: () =>
+                          _searchController.submitQuery(_textController.text),
+                    );
+                  }
+                  if (state.results.isEmpty) {
+                    return FastGoEmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: 'Sin resultados para “${state.query}”',
+                      message:
+                          'Prueba con otra palabra o con el nombre de la tienda.',
+                    );
+                  }
+                  return Stack(
+                    children: [
+                      ListView.builder(
+                        addAutomaticKeepAlives: false,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(
+                          padding.left,
+                          0,
+                          padding.right,
+                          24,
+                        ),
+                        itemCount: state.results.length + 1,
+                        itemBuilder: (_, i) {
+                          if (i == 0) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                state.results.length == 1
+                                    ? '1 resultado'
+                                    : '${state.results.length} resultados',
+                                style: FastGoType.text(
+                                  13,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            );
+                          }
+                          final item = state.results[i - 1];
+                          final itemKey = item.id.isNotEmpty
+                              ? ValueKey(item.uniqueKey)
+                              : ValueKey('idx_$i');
+                          return RepaintBoundary(
+                            key: itemKey,
+                            child: _SearchResultRow(item: item),
+                          );
+                        },
+                      ),
+                      if (state.loading)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: LinearProgressIndicator(
+                            minHeight: 2,
+                            color: colors.accentText,
+                            backgroundColor: Colors.transparent,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ),
           ],
         ),
       ),
+      bottomNavigationBar: const CartSummaryBar(),
     );
   }
+}
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.search_off_rounded, size: 58, color: AppColors.slate300),
-          const SizedBox(height: 10),
-          Text(
-            'No encontramos resultados',
-            style: TextStyle(color: AppColors.slate600, fontWeight: FontWeight.w700, fontSize: 16),
+class _SearchField extends StatefulWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+
+  const _SearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  @override
+  State<_SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<_SearchField> {
+  Animation<double>? _routeAnimation;
+  bool _focusRequested = false;
+  late final ValueNotifier<bool> _hasText = ValueNotifier<bool>(
+    widget.controller.text.isNotEmpty,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_syncHasText);
+  }
+
+  void _syncHasText() {
+    final next = widget.controller.text.isNotEmpty;
+    if (_hasText.value != next) {
+      _hasText.value = next;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_focusRequested) return;
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.status == AnimationStatus.completed) {
+      _focusRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.focusNode.hasFocus) {
+          widget.focusNode.requestFocus();
+        }
+      });
+      return;
+    }
+    if (_routeAnimation != animation) {
+      _routeAnimation?.removeStatusListener(_onRouteStatus);
+      _routeAnimation = animation;
+      animation.addStatusListener(_onRouteStatus);
+    }
+  }
+
+  void _onRouteStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _routeAnimation?.removeStatusListener(_onRouteStatus);
+      _routeAnimation = null;
+      if (!_focusRequested && mounted) {
+        _focusRequested = true;
+        if (!widget.focusNode.hasFocus) {
+          widget.focusNode.requestFocus();
+        }
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncHasText);
+    _hasText.dispose();
+    _routeAnimation?.removeStatusListener(_onRouteStatus);
+    _routeAnimation = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      borderSide: BorderSide(color: colors.lineStrong),
+    );
+    final clearButton = Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: TextButton(
+        onPressed: widget.onClear,
+        style: TextButton.styleFrom(
+          foregroundColor: colors.accentText,
+          textStyle: FastGoType.text(14, weight: FontWeight.w600),
+          minimumSize: const Size(64, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        child: const Text('Borrar'),
+      ),
+    );
+    return TextField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      textInputAction: TextInputAction.search,
+      textCapitalization: TextCapitalization.none,
+      onChanged: widget.onChanged,
+      onSubmitted: widget.onSubmitted,
+      cursorColor: colors.accentText,
+      style: FastGoType.text(16, color: colors.text),
+      decoration: InputDecoration(
+        hintText: 'Un plato, un producto…',
+        hintStyle: FastGoType.text(16, color: colors.textSecondary),
+        filled: true,
+        fillColor: colors.surface,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 15,
+        ),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(
+            color: colors.accentText.withValues(alpha: .7),
+            width: 1.5,
           ),
-        ],
+        ),
+        suffixIconConstraints: const BoxConstraints(
+          minWidth: 70,
+          minHeight: 40,
+        ),
+        suffixIcon: ValueListenableBuilder<bool>(
+          valueListenable: _hasText,
+          child: clearButton,
+          builder: (_, hasText, child) {
+            return SizedBox(
+              width: 70,
+              child: Visibility(
+                visible: hasText,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: child!,
+              ),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class _SearchProductCard extends StatelessWidget {
-  final Map<String, dynamic> item;
+class _Suggestions extends StatelessWidget {
+  final List<String> items;
+  final ValueChanged<String> onPick;
 
-  const _SearchProductCard({required this.item});
+  const _Suggestions({required this.items, required this.onPick});
 
   @override
   Widget build(BuildContext context) {
-    double asDouble(dynamic value) {
-      if (value == null) return 0;
-      if (value is num) return value.toDouble();
-      if (value is String) return double.tryParse(value) ?? 0;
-      return 0;
-    }
+    final colors = FastGoColors.of(context);
+    final padding = FastGoUi.pagePadding(context);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 24),
+      children: [
+        Text(
+          'Prueba con',
+          style: FastGoType.text(
+            13,
+            weight: FontWeight.w500,
+            color: colors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (final item in items)
+          FastGoPressable(
+            semanticLabel: 'Buscar $item',
+            onTap: () => onPick(item),
+            child: Container(
+              height: 54,
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: FastGoColors.of(context).lineStrong,
+                  ),
+                ),
+              ),
+              child: Text(
+                item,
+                style: FastGoType.shopDisplay(
+                  20,
+                  weight: FontWeight.w600,
+                  color: colors.text,
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 18),
+        Text(
+          'Buscamos entre los productos más pedidos del momento.',
+          style: FastGoType.text(13, height: 1.45, color: colors.textTertiary),
+        ),
+      ],
+    );
+  }
+}
 
-    final name = (item['name'] as String?) ?? 'Producto';
-    final imageUrl = item['image_url'] as String?;
-    final storeName = (item['store_name'] as String?) ?? 'Tienda';
-    final catalogName = (item['catalog_category_name'] as String?) ?? 'General';
+class _SearchResultRow extends StatelessWidget {
+  final SearchProductItem item;
 
-    final price = asDouble(item['price']);
-    final offerPrice = item['offer_price_amount'] == null
-        ? null
-      : asDouble(item['offer_price_amount']);
-    final isOnOffer = (item['is_on_offer'] as bool?) ?? false;
+  const _SearchResultRow({required this.item});
 
-    final normalizedItem = <String, dynamic>{
-      ...item,
-      'base_price_amount': price,
-      'store_name': storeName,
-      'description': item['description'],
-      'branch_id': item['branch_id'],
-      'store_id': item['store_id'],
-      'branch_catalog_item_id': item['branch_catalog_item_id'],
-    };
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final pricing = item.pricing;
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => ProductDetailSheet.show(context, normalizedItem),
+    return Semantics(
+      button: true,
+      label: 'Ver ${item.name}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (item.directoryOnly && item.directoryStore != null) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    StoreCategoriesScreen(store: item.directoryStore!),
+              ),
+            );
+          } else {
+            ProductDetailSheet.show(context, item.toProductMap());
+          }
+        },
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border(bottom: BorderSide(color: colors.lineStrong)),
           ),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: imageUrl != null && imageUrl.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        width: 76,
-                        height: 76,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => Container(
-                          width: 76,
-                          height: 76,
-                          color: const Color(0xFFF1F5F9),
-                          child: const Icon(Icons.fastfood_rounded),
-                        ),
-                      )
-                    : Container(
-                        width: 76,
-                        height: 76,
-                        color: const Color(0xFFF1F5F9),
-                        child: const Icon(Icons.fastfood_rounded),
-                      ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      name,
-                      maxLines: 1,
+                      item.name,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.slate700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$storeName • $catalogName',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: AppColors.slate500, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    if (isOnOffer && offerPrice != null && offerPrice < price)
-                      Text(
-                        'S/ ${price.toStringAsFixed(2)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.slate400,
-                          decoration: TextDecoration.lineThrough,
-                        ),
+                      style: FastGoType.text(
+                        16,
+                        weight: FontWeight.w600,
+                        color: colors.text,
+                        height: 1.25,
                       ),
-                    Text(
-                      'S/ ${(isOnOffer && offerPrice != null ? offerPrice : price).toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.primary),
                     ),
+                    if (item.meta.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: FastGoType.text(13, color: colors.textSecondary),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    FastGoPrice(
+                      current: pricing.effectivePrice,
+                      previous: pricing.hasOffer ? pricing.basePrice : null,
+                    ),
+                    if (item.directoryOnly)
+                      Text(
+                        'Precio referencial',
+                        style: FastGoType.text(11, color: colors.textSecondary),
+                      ),
                   ],
                 ),
+              ),
+              const SizedBox(width: 14),
+              FastGoImage(
+                url: item.imageUrl,
+                width: 72,
+                height: 72,
+                borderRadius: BorderRadius.circular(14),
+                semanticLabel: item.name,
+                fadeInDuration: Duration.zero,
               ),
             ],
           ),

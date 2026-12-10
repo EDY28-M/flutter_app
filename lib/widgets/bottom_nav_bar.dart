@@ -1,138 +1,128 @@
 import 'package:flutter/material.dart';
-import '../core/app_colors.dart';
+import '../core/fastgo_colors.dart';
+import 'fastgo_ui.dart';
+import '../core/fastgo_type.dart';
 
-enum NavItem { home, orders, offers, cart, profile }
+enum NavItem { home, offers, orders, profile }
 
+class _TabSpec {
+  final NavItem item;
+  final String label;
+  final IconData icon;
+  final IconData iconSelected;
+
+  const _TabSpec({
+    required this.item,
+    required this.label,
+    required this.icon,
+    required this.iconSelected,
+  });
+}
+
+/// Floating "island" bar: a rounded, detached bar for the four screen
+/// tabs, with the cart as its own satellite circle breaking out of the
+/// top-right corner. Paints a solid, matte [FastGoColors.navIsland] fill —
+/// deliberately lighter/warmer than the screen backdrop so it reads as a
+/// distinct elevated shape instead of blending into it. The selected tab
+/// gets a solid accent chip rather than a faint tint, for a clearer,
+/// more legible active state.
 class BottomNavBar extends StatelessWidget {
   final NavItem current;
   final ValueChanged<NavItem> onTap;
   final int cartCount;
+  final double cartTotal;
+  final VoidCallback onCart;
+  final bool cartActive;
 
   const BottomNavBar({
     super.key,
     required this.current,
     required this.onTap,
+    required this.onCart,
     this.cartCount = 0,
+    this.cartTotal = 0,
+    this.cartActive = false,
   });
+
+  static const _tabs = [
+    _TabSpec(
+      item: NavItem.home,
+      label: 'Inicio',
+      icon: Icons.home_outlined,
+      iconSelected: Icons.home_rounded,
+    ),
+    _TabSpec(
+      item: NavItem.offers,
+      label: 'Ofertas',
+      icon: Icons.local_offer_outlined,
+      iconSelected: Icons.local_offer_rounded,
+    ),
+    _TabSpec(
+      item: NavItem.orders,
+      label: 'Pedidos',
+      icon: Icons.receipt_long_outlined,
+      iconSelected: Icons.receipt_long_rounded,
+    ),
+    _TabSpec(
+      item: NavItem.profile,
+      label: 'Cuenta',
+      icon: Icons.person_outline,
+      iconSelected: Icons.person_rounded,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.only(top: 8, bottom: 24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _NavItem(
-            icon: Icons.home_rounded,
-            label: 'Inicio',
-            isSelected: current == NavItem.home,
-            onTap: () => onTap(NavItem.home),
-          ),
-          _NavItem(
-            icon: Icons.receipt_long_rounded,
-            label: 'Pedidos',
-            isSelected: current == NavItem.orders,
-            onTap: () => onTap(NavItem.orders),
-          ),
-          _CenterButton(
-            icon: Icons.local_offer_rounded,
-            label: 'Ofertas',
-            onTap: () => onTap(NavItem.offers),
-          ),
-          _NavItem(
-            icon: Icons.shopping_cart_rounded,
-            label: 'Carrito',
-            isSelected: current == NavItem.cart,
-            onTap: () => onTap(NavItem.cart),
-            badge: cartCount > 0 ? cartCount : null,
-          ),
-          _NavItem(
-            icon: Icons.person_rounded,
-            label: 'Perfil',
-            isSelected: current == NavItem.profile,
-            onTap: () => onTap(NavItem.profile),
-          ),
-        ],
-      ),
-    );
-  }
-}
+    final colors = FastGoColors.of(context);
 
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-  final int? badge;
-
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-    this.badge,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 64,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        // Reserve the extra 10px on the right inside the Stack bounds so the
+        // satellite cart button stays fully hit-testable without visual shift.
+        padding: const EdgeInsets.fromLTRB(14, 2, 4, 0),
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  icon,
-                  size: 26,
-                  color: isSelected ? AppColors.primary : AppColors.slate400,
-                ),
-                if (badge != null && badge! > 0)
-                  Positioned(
-                    top: -4,
-                    right: -8,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                      child: Text(
-                        badge! > 99 ? '99+' : '$badge',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
+            Container(
+              height: 70,
+              margin: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.fromLTRB(10, 0, 58, 0),
+              decoration: BoxDecoration(
+                color: colors.navIsland,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: colors.navIslandBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: Theme.of(context).brightness == Brightness.dark
+                          ? .45
+                          : .07,
                     ),
+                    blurRadius: 24,
+                    offset: const Offset(0, 14),
                   ),
-              ],
+                ],
+              ),
+              child: Row(
+                children: [
+                  for (final tab in _tabs)
+                    _IslandTab(
+                      tab: tab,
+                      selected: tab.item == current && !cartActive,
+                      onTap: () => onTap(tab.item),
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: isSelected ? AppColors.primary : AppColors.slate400,
+            Positioned(
+              top: 5, // (70 - 60) / 2 — centers it on the island's height
+              right: 0,
+              child: _CartSatellite(
+                count: cartCount,
+                total: cartTotal,
+                active: cartActive,
+                onTap: onCart,
               ),
             ),
           ],
@@ -142,57 +132,163 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-class _CenterButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
+class _IslandTab extends StatelessWidget {
+  final _TabSpec tab;
+  final bool selected;
   final VoidCallback onTap;
 
-  const _CenterButton({
-    required this.icon,
-    required this.label,
+  const _IslandTab({
+    required this.tab,
+    required this.selected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Transform.translate(
-        offset: const Offset(0, -16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
+    final colors = FastGoColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = selected
+        ? (dark ? colors.onAccent : colors.accentText)
+        : colors.textTertiary;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tab.label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 4),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withOpacity(0.5),
-                    blurRadius: 20,
-                    spreadRadius: 0,
+                color: selected
+                    ? (dark
+                          ? colors.accent
+                          : colors.accent.withValues(alpha: .09))
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    selected ? tab.iconSelected : tab.icon,
+                    size: 26,
+                    color: fg,
                   ),
-                  BoxShadow(
-                    color: AppColors.primary.withOpacity(0.2),
-                    blurRadius: 40,
-                    spreadRadius: 0,
+                  const SizedBox(height: 3),
+                  Text(
+                    tab.label,
+                    style: FastGoType.text(
+                      10.5,
+                      weight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: fg,
+                    ),
                   ),
                 ],
               ),
-              child: Icon(icon, color: Colors.white, size: 30),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: AppColors.primary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CartSatellite extends StatelessWidget {
+  final int count;
+  final double total;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _CartSatellite({
+    required this.count,
+    required this.total,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final hasItems = count > 0;
+    final countLabel = count > 99 ? '99+' : '$count';
+    // Siempre naranja: en estado activo se oscurece un poco en vez de
+    // apagarse a un gris/marrón plano, para que no se vea opaco.
+    final fillColor = active
+        ? Color.alphaBlend(Colors.black.withValues(alpha: .16), colors.accent)
+        : colors.accent;
+
+    return FastGoPressable(
+      onTap: onTap,
+      semanticLabel: hasItems
+          ? 'Carrito: $count productos, ${FastGoUi.money(total)}'
+          : 'Carrito vacío',
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          color: fillColor,
+          shape: BoxShape.circle,
+          border: active
+              ? Border.all(color: colors.accentText, width: 2)
+              : Border.all(color: colors.background, width: 3),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? .5
+                    : .10,
               ),
+              blurRadius: 18,
+              offset: const Offset(0, 9),
             ),
+          ],
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Icon(
+              hasItems
+                  ? Icons.shopping_bag_rounded
+                  : Icons.shopping_bag_outlined,
+              color: colors.onAccent,
+              size: 23,
+            ),
+            if (hasItems)
+              Positioned(
+                top: -9,
+                right: -11,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  constraints: const BoxConstraints(
+                    minWidth: 18,
+                    minHeight: 18,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.discount,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: colors.background, width: 2),
+                  ),
+                  child: Text(
+                    countLabel,
+                    style: FastGoType.text(
+                      9.5,
+                      weight: FontWeight.w700,
+                      tabular: true,
+                      color: colors.onDiscount,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

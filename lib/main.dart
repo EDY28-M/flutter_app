@@ -1,24 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'core/app_navigator.dart';
+import 'core/app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'providers/orders_provider.dart';
 import 'providers/shell_navigation.dart';
 import 'screens/splash_screen.dart';
+import 'services/fcm_service.dart';
+
+export 'core/app_navigator.dart' show appNavigatorKey;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  GoogleFonts.publicSans();
-  await GoogleFonts.pendingFonts();
+  try {
+    await FCMService.instance.initialize().timeout(const Duration(seconds: 5));
+  } catch (e) {
+    debugPrint('FCMService startup initialization skipped: $e');
+  }
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF221610),
-      systemNavigationBarIconBrightness: Brightness.light,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: Color(0xFFFAF5EF),
+      systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
   runApp(const FastGoApp());
@@ -32,9 +40,30 @@ class FastGoApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
-        ChangeNotifierProvider(create: (_) => CartProvider()),
-        ChangeNotifierProvider(create: (_) => FavoritesProvider()),
-        ChangeNotifierProvider(create: (_) => ShellNavigation()),
+        ChangeNotifierProxyProvider<AuthProvider, CartProvider>(
+          create: (_) => CartProvider(),
+          update: (_, auth, cart) {
+            final provider = cart ?? CartProvider();
+            if (!auth.isLoggedIn) provider.clear(notify: false);
+            return provider;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, FavoritesProvider>(
+          create: (_) => FavoritesProvider(),
+          update: (_, auth, favorites) {
+            final provider = favorites ?? FavoritesProvider();
+            if (!auth.isLoggedIn) provider.clear(notify: false);
+            return provider;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, ShellNavigation>(
+          create: (_) => ShellNavigation(),
+          update: (_, auth, nav) {
+            final provider = nav ?? ShellNavigation();
+            if (!auth.isLoggedIn) provider.reset(notify: false);
+            return provider;
+          },
+        ),
         ChangeNotifierProxyProvider<AuthProvider, OrdersProvider>(
           create: (_) => OrdersProvider(),
           update: (_, auth, orders) {
@@ -45,20 +74,12 @@ class FastGoApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
+        navigatorKey: appNavigatorKey,
         title: 'FastGo',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFFEC5B13),
-            brightness: Brightness.dark,
-          ),
-          useMaterial3: true,
-          textTheme: GoogleFonts.publicSansTextTheme(),
-          fontFamily: GoogleFonts.publicSans().fontFamily,
-        ),
+        theme: AppTheme.light(),
         home: const SplashScreen(),
       ),
     );
   }
 }
-

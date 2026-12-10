@@ -1,11 +1,26 @@
+import 'dart:math' as math;
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import '../core/app_colors.dart';
-import '../providers/favorites_provider.dart';
+import '../core/app_theme.dart';
+import '../core/fastgo_colors.dart';
+import '../core/product_pricing.dart';
+import '../providers/auth_provider.dart';
+import '../services/address_service.dart';
+import '../services/search_index_service.dart';
 import '../services/store_service.dart';
-import 'stores_list_screen.dart';
+import '../widgets/discount_badge.dart';
+import '../widgets/fastgo_ui.dart';
 import '../widgets/product_detail_sheet.dart';
+import 'addresses_screen.dart';
+import 'offers_screen.dart';
+import 'product_search_screen.dart';
+import 'store_catalog_screen.dart';
+import 'store_categories_screen.dart';
+import 'stores_list_screen.dart';
+import '../core/fastgo_type.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,1121 +28,1015 @@ class HomeScreen extends StatefulWidget {
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 
-  // Native icon per category, bundled at `public/<key>.png` (declared as a
-  // Flutter asset in pubspec.yaml). Matched against the category's `code` by
-  // prefix, tolerant of the accent-stripped codes already in the database
-  // (e.g. `CAFETERA`, `FERRETERA`, `TECNOLOGA` — created by an uppercase+strip
-  // step that also drops accented letters).
-  static const Map<String, String> _iconAssetByCodePrefix = {
-    'boutique': 'public/boutique.png',
-    'cafeter': 'public/cafeteria.png',
-    'comida': 'public/comida.png',
-    'farmacia': 'public/farmacia.png',
-    'fastfood': 'public/fastfood.png',
-    'fast_food': 'public/fastfood.png',
-    'ferreter': 'public/ferreteria.png',
-    'licorer': 'public/licoreria.png',
-    'mascota': 'public/mascotas.png',
-    'restaurant': 'public/restaurante.png',
-    'tecnolog': 'public/tecnologia.png',
-    'tienda': 'public/tienda.png',
-  };
-
-  /// Returns the bundled icon asset path for a category `code`, or null if
-  /// this category has no matching illustration (falls back to the Material
-  /// icon theme below).
-  static String? iconAssetForCode(String categoryCode) {
-    final normalized = categoryCode
-        .trim()
-        .toLowerCase()
-        .replaceAll('_', '')
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
-    for (final entry in _iconAssetByCodePrefix.entries) {
-      if (normalized.contains(entry.key.replaceAll('_', ''))) {
-        return entry.value;
-      }
-    }
-    return null;
-  }
-
-  /// Parses a `#RRGGBB` hex string (as stored in business_categories.bg_color)
-  /// into a Color, or null if missing/invalid.
-  static Color? parseHexColor(String? hex) {
-    if (hex == null) return null;
-    final cleaned = hex.trim().replaceFirst('#', '');
-    if (!RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(cleaned)) return null;
-    return Color(int.parse('FF$cleaned', radix: 16));
-  }
-
-  // Dynamic Professional Theme mapping & Hash Fallback
+  /// Kept as a small compatibility helper for existing tests. Screen colors
+  /// come from FastGoColors.
   static Map<String, dynamic> themeForCategory(String categoryName) {
-    if (categoryName.isEmpty) return _fallbackTheme('default');
     final code = categoryName.trim().toLowerCase();
-
-    // 1. Expanded Premium Mappings with Rounded Icons
-    if (code.contains('farmacia') || code.contains('pharmacy') || code.contains('salud') || code.contains('medic') || code.contains('botica')) {
+    if (code.contains('farmacia') ||
+        code.contains('pharmacy') ||
+        code.contains('salud')) {
       return {
-        'bg': Colors.blue.shade100.withOpacity(0.4),
-        'border': Colors.blue.shade200.withOpacity(0.5),
+        'bg': Colors.blue.shade100,
+        'border': Colors.blue.shade200,
         'iconColor': Colors.blue.shade600,
         'icon': Icons.local_pharmacy_rounded,
       };
-    } else if (code.contains('boutique') || code.contains('ropa') || code.contains('zapatos') || code.contains('moda') || code.contains('retail')) {
+    }
+    if (code.contains('tienda') ||
+        code.contains('store') ||
+        code.contains('market')) {
       return {
-        'bg': Colors.purple.shade100.withOpacity(0.4),
-        'border': Colors.purple.shade200.withOpacity(0.5),
-        'iconColor': Colors.purple.shade600,
-        'icon': Icons.checkroom_rounded,
-      };
-    } else if (code.contains('tech') || code.contains('tecnolog') || code.contains('celular') || code.contains('comput')) {
-      return {
-        'bg': Colors.teal.shade100.withOpacity(0.4),
-        'border': Colors.teal.shade200.withOpacity(0.5),
-        'iconColor': Colors.teal.shade600,
-        'icon': Icons.devices_rounded,
-      };
-    } else if (code.contains('market') || code.contains('bodega') || code.contains('super') || code.contains('abarrote') || code.contains('mini') || code.contains('tienda') || code.contains('store')) {
-      return {
-        'bg': Colors.green.shade100.withOpacity(0.4),
-        'border': Colors.green.shade200.withOpacity(0.5),
+        'bg': Colors.green.shade100,
+        'border': Colors.green.shade200,
         'iconColor': Colors.green.shade600,
         'icon': Icons.shopping_basket_rounded,
       };
-    } else if (code.contains('mascota') || code.contains('pet') || code.contains('veterinaria') || code.contains('animal')) {
+    }
+    if (code.contains('comida') ||
+        code.contains('restaurant') ||
+        code.contains('fast') ||
+        code.contains('cafe')) {
       return {
-        'bg': Colors.brown.shade100.withOpacity(0.4),
-        'border': Colors.brown.shade200.withOpacity(0.5),
-        'iconColor': Colors.brown.shade600,
-        'icon': Icons.pets_rounded,
-      };
-    } else if (code.contains('licor') || code.contains('bebida') || code.contains('trago') || code.contains('cerveza')) {
-      return {
-        'bg': Colors.pink.shade100.withOpacity(0.4),
-        'border': Colors.pink.shade200.withOpacity(0.5),
-        'iconColor': Colors.pink.shade600,
-        'icon': Icons.liquor_rounded,
-      };
-    } else if (code.contains('restaurant') || code.contains('comida') || code.contains('burger') || code.contains('pollo') || code.contains('fast') || code.contains('cafe')) {
-      return {
-        'bg': Colors.orange.shade100.withOpacity(0.4),
-        'border': Colors.orange.shade200.withOpacity(0.5),
+        'bg': Colors.orange.shade100,
+        'border': Colors.orange.shade200,
         'iconColor': Colors.orange.shade800,
-        'icon': code.contains('pizza') ? Icons.local_pizza_rounded : Icons.restaurant_rounded,
+        'icon': Icons.restaurant_rounded,
       };
     }
-    
-    // 2. Hash-based dynamic generated beautiful fallbacks for unseen custom categories
-    return _fallbackTheme(code);
-  }
-
-  static Map<String, dynamic> _fallbackTheme(String hashSource) {
-    int hash = 0;
-    for (int i = 0; i < hashSource.length; i++) {
-      hash = hashSource.codeUnitAt(i) + ((hash << 5) - hash);
+    if (code.contains('tech') || code.contains('tecnolog')) {
+      return {
+        'bg': Colors.teal.shade100,
+        'border': Colors.teal.shade200,
+        'iconColor': Colors.teal.shade600,
+        'icon': Icons.devices_rounded,
+      };
     }
-    hash = hash.abs();
-
-    final palette = [
-      Colors.indigo, Colors.indigoAccent,
-      Colors.deepOrange, Colors.deepOrangeAccent,
-      Colors.cyan, Colors.cyanAccent,
-      Colors.pink, Colors.pinkAccent,
-      Colors.lightBlue, Colors.lightBlueAccent,
-      Colors.amber, Colors.amberAccent,
-    ];
-
-    final icons = [
-      Icons.storefront_rounded,
-      Icons.shopping_bag_rounded,
-      Icons.local_mall_rounded,
-      Icons.stars_rounded,
-      Icons.inventory_2_rounded,
-      Icons.category_rounded,
-      Icons.sell_rounded,
-      Icons.redeem_rounded,
-      Icons.dashboard_customize_rounded,
-    ];
-
-    final colorBase = palette[hash % palette.length];
-    final selectedIcon = icons[hash % icons.length];
-
-    // Some MaterialColor objects don't map directly back cleanly to shades, 
-    // but the palette mostly consists of primary swatches that work with opacity
-    final bgColor = (colorBase is MaterialColor) ? colorBase.shade100.withOpacity(0.4) : colorBase.withOpacity(0.15);
-    final borderColor = (colorBase is MaterialColor) ? colorBase.shade200.withOpacity(0.5) : colorBase.withOpacity(0.3);
-    final iconColor = (colorBase is MaterialColor) ? colorBase.shade600 : colorBase;
-
+    if (code.contains('boutique') || code.contains('moda')) {
+      return {
+        'bg': Colors.purple.shade100,
+        'border': Colors.purple.shade200,
+        'iconColor': Colors.purple.shade600,
+        'icon': Icons.checkroom_rounded,
+      };
+    }
     return {
-      'bg': bgColor,
-      'border': borderColor,
-      'iconColor': iconColor,
-      'icon': selectedIcon,
+      'bg': Colors.brown.shade100,
+      'border': Colors.brown.shade200,
+      'iconColor': Colors.brown.shade600,
+      'icon': Icons.storefront_rounded,
     };
   }
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<bool> _logoVisible = ValueNotifier<bool>(true);
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _popularProducts = [];
+  List<Map<String, dynamic>> _stores = [];
+  List<_StoreGroup> _cachedStoreGroups = const [];
+  Map<String, dynamic>? _address;
   bool _loading = true;
-
-  // ── Fallback data matching HTML exactly ──
-  static const _fallbackCategories = [
-    {'code': 'restaurant', 'name': 'Comida'},
-    {'code': 'pharmacy', 'name': 'Farmacia'},
-    {'code': 'boutique', 'name': 'Moda'},
-    {'code': 'tech', 'name': 'Tech'},
-    {'code': 'store', 'name': 'Tienda'},
-  ];
-
-  static const _fallbackProducts = [
-    {
-      'id': 'demo1',
-      'branch_catalog_item_id': 'bci1',
-      'name': 'Hamburguesa Clásica',
-      'store_name': 'The Burger Lab',
-      'image_url': 'https://lh3.googleusercontent.com/aida-public/AB6AXuCvFaiJZLhlmNTHj1X9SjAvpncboNT6k1r_VlluG1CF4vHJCH1NL6Ldp5397iWvRSmmFw5ARmbX4wPzXtWNmIJeFgeg7DHFBI-rNzj3rPqIKuoYMQMxXeAN1MwQU8NamdC70XVCYVoUbuF9BNY2svPfG3Fhdxi3l7zwdp30UWT6j8L3v4TxTaoUv3KJq2gh15iJERogk841Bjdys2991RqMoaIJ3HZA3V0wR0Unt_PMhmK7q2yxMAUphgnEaURhwM6EcnHJWmTB0A50',
-      'base_price_amount': 25.00,
-      'is_on_offer': true,
-      'offer_price_amount': 19.90,
-      'store_id': 's1',
-      'branch_id': 'b1',
-      'description': 'Hamburguesa de res con queso, lechuga y tomate.',
-    },
-    {
-      'id': 'demo2',
-      'branch_catalog_item_id': 'bci2',
-      'name': 'Pizza Pepperoni',
-      'store_name': 'Bella Pizza',
-      'image_url': 'https://lh3.googleusercontent.com/aida-public/AB6AXuAkY7PYpnSAcmhitcx-hBE4GeeElv6Pug2qAc9LTq4td2sOhXDe_5S7SwZkTz8H76EZ4aOt17brngh_TVZvlga0EH_EiLQ5hePJU3c0n--bTC0yLQufQIei0reftPM-MLHl6w3bfHQnE5nTMMvXX6boUV9U_nQtZCcq3mU5ePdk33AM0OZKENfuT10ah0KZQjVhd7YRgXY2ky_luzPgYJ6mJTHifkK4v-yG4ZqhOOcVhLxuDI1aNi5CIi_E6NQVWAvRJzEOGCrjRh8a',
-      'base_price_amount': 45.00,
-      'is_on_offer': false,
-      'store_id': 's2',
-      'branch_id': 'b2',
-      'description': 'Pizza artesanal con pepperoni y queso mozzarella.',
-    },
-  ];
-
-  static const _promoImageUrl =
-      'https://lh3.googleusercontent.com/aida-public/AB6AXuD-M4Rp0EAKJY3p49IM8wuoySXX2xrwvVuiklpl1CPerUzSYmFfk9nkV9M0r654sYLVzeUZrMchPJEN_nMEB793Xb3PCgrxLkeVveoggLyA9fwqepeBxwW6XG9yImuvLdGuesLxw1gGS8aSCOUu-O-Q2J8g4Mt1b9XgKSKkcSeYy3uJZqIhDGMcrowGZEBCwwBY7bRBFWZ4bGUIZwb4jfVjkkIIR7bVxRK8a285jcP5RBVgTdPEn1LLK2_96GPSBjTa9TYqy4AODW6N';
+  String? _error;
+  int _addressRequest = 0;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
+    AddressService.changes.addListener(_refreshAddress);
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final results = await Future.wait([
-        StoreService.getCategories(),
-        StoreService.getPopularProducts(),
-      ]);
-      setState(() {
-        _categories = results[0];
-        _popularProducts = results[1];
-        _loading = false;
-      });
-    } catch (_) {
-      setState(() => _loading = false);
+  void _onScroll() {
+    final visible =
+        !_scrollController.hasClients || _scrollController.offset <= 220;
+    if (_logoVisible.value != visible) {
+      _logoVisible.value = visible;
     }
   }
 
-  // ════════════════════════════════════════════
-  //  BUILD
-  // ════════════════════════════════════════════
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _logoVisible.dispose();
+    AddressService.changes.removeListener(_refreshAddress);
+    super.dispose();
+  }
+
+  Future<void> _refreshAddress() async {
+    final request = ++_addressRequest;
+    try {
+      final value = await AddressService.getDefaultAddress();
+      if (mounted && request == _addressRequest) {
+        setState(() => _address = value);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
+    // Cache hit (the common case: coming back to this tab, or reopening
+    // the app) resolves instantly, so this spinner only really shows on
+    // the very first load or when the connection is slow.
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    // The address is a nice-to-have: failing to load it must never block
+    // the catalog.
+    _refreshAddress();
+    try {
+      final result = await Future.wait([
+        StoreService.getCategories(forceRefresh: forceRefresh),
+        StoreService.getPopularProducts(
+          perStore: 15,
+          forceRefresh: forceRefresh,
+        ),
+        StoreService.getPopularStores(forceRefresh: forceRefresh),
+      ]);
+      if (!mounted) return;
+      final allDirectory =
+          result[2].isNotEmpty &&
+          result[2].every((s) => s['directory_only'] == true);
+      final nextPopularProducts = !allDirectory
+          ? result[1]
+          : [
+              for (final store in result[2])
+                for (final product
+                    in (store['preview_products'] as List? ?? const [])
+                        .whereType<Map<String, dynamic>>())
+                  {
+                    ...product,
+                    'store_name': store['name'],
+                    'store_id': store['id'],
+                    'directory_store': store,
+                  },
+            ];
+      final nextStoreGroups = _buildStoreGroups(nextPopularProducts);
+      setState(() {
+        _categories = result[0];
+        _popularProducts = nextPopularProducts;
+        _cachedStoreGroups = nextStoreGroups;
+        _stores = result[2];
+        _loading = false;
+      });
+      if (!allDirectory) {
+        unawaited(SearchIndexService.warmUp(forceRefresh: forceRefresh));
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No pudimos cargar el contenido. Revisa tu conexión.';
+      });
+    }
+  }
+
+  /// Groups [products] by store ID (falling back to store name when absent) in
+  /// first-seen order, so the home screen can show per-store rails.
+  List<_StoreGroup> _buildStoreGroups(List<Map<String, dynamic>> products) {
+    final order = <String>[];
+    final byKey = <String, List<Map<String, dynamic>>>{};
+    final nameByKey = <String, String>{};
+    final storeIdByKey = <String, String>{};
+    final branchIdByKey = <String, String>{};
+    for (final product in products) {
+      final name = (product['store_name'] as String?)?.trim();
+      if (name == null || name.isEmpty) continue;
+      final storeId = (product['store_id'] as String?)?.trim() ?? '';
+      final key = storeId.isNotEmpty ? storeId : name;
+      final branchId = (product['branch_id'] as String?)?.trim() ?? '';
+      if (!byKey.containsKey(key)) {
+        order.add(key);
+        nameByKey[key] = name;
+        storeIdByKey[key] = storeId;
+      }
+      if ((branchIdByKey[key] ?? '').isEmpty && branchId.isNotEmpty) {
+        branchIdByKey[key] = branchId;
+      }
+      byKey.putIfAbsent(key, () => []).add(product);
+    }
+    return [
+      for (final key in order)
+        _StoreGroup(
+          storeId: storeIdByKey[key] ?? '',
+          branchId: branchIdByKey[key] ?? '',
+          name: nameByKey[key]!,
+          products: byKey[key]!,
+        ),
+    ];
+  }
+
+  Future<void> _openAddresses() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AddressesScreen()),
+    );
+    if (mounted) await _refreshAddress();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cats = _categories.isNotEmpty
-        ? _categories
-        : _fallbackCategories.map((e) => Map<String, dynamic>.from(e)).toList();
-    final products = _popularProducts.isNotEmpty
-        ? _popularProducts
-        : _fallbackProducts.map((e) => Map<String, dynamic>.from(e)).toList();
-
+    final colors = FastGoColors.of(context);
+    final firstName = context.select<AuthProvider, String?>(
+      (auth) => (auth.user?['first_name'] as String?)?.trim(),
+    );
+    final isDirectoryOnly =
+        _stores.isNotEmpty && _stores.every((s) => s['directory_only'] == true);
+    final pad = FastGoUi.pagePadding(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+    final topProductRailHeight = 114.0 + 108.0 * textScale;
+    final storeProductRailHeight = 114.0 + 92.0 * textScale;
+    final storeRailHeight = 100.0 + 96.0 * textScale;
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            _Header(),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 16), // Spacing below the orange header
-                // ── Categories ──
-                SizedBox(
-                  height: 140,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    itemCount: cats.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 16),
-                    itemBuilder: (_, i) => _CategoryChip(
-                      code: cats[i]['code'] as String? ?? '',
-                      name: cats[i]['name'] as String? ?? '',
-                      bgColorHex: cats[i]['bg_color'] as String?,
-                      selected: false,
-                      onTap: () {
-                        final categoryCode = cats[i]['code'] as String;
-                        final categoryName = cats[i]['name'] as String;
-                        Navigator.push(
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: () => _load(forceRefresh: true),
+          color: colors.accent,
+          backgroundColor: colors.surfaceRaised,
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: pad.copyWith(top: 12),
+                sliver: SliverToBoxAdapter(
+                  child: _HomeHeader(
+                    firstName: firstName,
+                    address: _address,
+                    onChangeAddress: _openAddresses,
+                  ),
+                ),
+              ),
+              if (_loading)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: FastGoLoading(),
+                )
+              else if (_error != null)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: FastGoEmptyState(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'No hay conexión con FastGo',
+                    message: _error!,
+                    onRetry: _load,
+                  ),
+                )
+              else ...[
+                if (_categories.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _CategoryRail(categories: _categories),
+                  ),
+                SliverPadding(
+                  padding: pad.copyWith(top: 18),
+                  sliver: SliverToBoxAdapter(
+                    child: FastGoRise(
+                      index: 3,
+                      child: _PromoCard(
+                        logoActiveListenable: _logoVisible,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const OffersScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (_stores.isNotEmpty) ...[
+                  SliverPadding(
+                    padding: pad.copyWith(top: 22, bottom: 12),
+                    sliver: SliverToBoxAdapter(
+                      child: FastGoSectionHeader(
+                        title: isDirectoryOnly
+                            ? 'Comercios de Tingo María'
+                            : 'Tiendas cerca de ti',
+                        highlight: isDirectoryOnly
+                            ? 'Tingo María'
+                            : 'cerca de ti',
+                        actionLabel: 'Ver todas',
+                        onAction: () => Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (_) => StoresListScreen(
-                              categoryCode: categoryCode,
-                              categoryName: categoryName,
+                              categoryName: isDirectoryOnly
+                                  ? 'Comercios locales'
+                                  : 'Todas las tiendas',
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: storeRailHeight,
+                      child: ListView.separated(
+                        padding: pad,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _stores.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (_, index) => SizedBox(
+                          width: 256,
+                          child: StoreCard(
+                            store: _stores[index],
+                            categoryHint: 'tienda',
+                            compact: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                SliverPadding(
+                  padding: pad.copyWith(top: 24, bottom: 12),
+                  sliver: SliverToBoxAdapter(
+                    child: FastGoSectionHeader(
+                      title: isDirectoryOnly
+                          ? 'Productos locales'
+                          : 'Ofertas de hoy',
+                      highlight: isDirectoryOnly ? 'locales' : 'hoy',
+                      subtitle: isDirectoryOnly
+                          ? 'Precios de referencia en tu zona'
+                          : null,
+                      actionLabel: 'Ver todas',
+                      onAction: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => isDirectoryOnly
+                              ? const StoresListScreen(
+                                  categoryName: 'Comercios locales',
+                                )
+                              : const OffersScreen(),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-
-                // ── Promo Banner ──
-                _PromoBanner(imageUrl: _promoImageUrl),
-
-                // ── Popular Products Header ──
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Productos populares',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.slate700,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () {},
-                        child: const Text(
-                          'Ver todos',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // ── Popular Products Grid ──
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 60),
-                    child: Center(
-                      child: CircularProgressIndicator(color: AppColors.primary),
+                if (_popularProducts.isEmpty)
+                  const SliverToBoxAdapter(
+                    child: FastGoEmptyState(
+                      icon: Icons.inventory_2_outlined,
+                      title: 'Todavía no hay productos destacados',
+                      message:
+                          'Explora una categoría para ver las tiendas disponibles.',
                     ),
                   )
                 else
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-                    child: Column(
-                      children: products
-                          .map((p) => _PopularProductCard(
-                                item: p,
-                                onTap: () {
-                                  ProductDetailSheet.show(context, p);
-                                },
-                              ))
-                          .toList(),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: topProductRailHeight,
+                      child: ListView.separated(
+                        padding: pad,
+                        scrollDirection: Axis.horizontal,
+                        // List is round-robin across stores, so the first
+                        // 20 already mix stores; per-store rails show the rest.
+                        itemCount: math.min(_popularProducts.length, 20),
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (_, index) =>
+                            _ProductCard(product: _popularProducts[index]),
+                      ),
                     ),
                   ),
+                for (final group in _cachedStoreGroups) ...[
+                  SliverPadding(
+                    padding: pad.copyWith(top: 24, bottom: 12),
+                    sliver: SliverToBoxAdapter(
+                      child: FastGoSectionHeader(
+                        title: group.name,
+                        subtitle: group.products.length == 1
+                            ? '1 producto destacado'
+                            : '${group.products.length} productos destacados',
+                        actionLabel:
+                            (group.products.first['directory_only'] == true &&
+                                    group.products.first['directory_store']
+                                        is Map<String, dynamic>) ||
+                                (group.storeId.isNotEmpty &&
+                                    group.branchId.isNotEmpty)
+                            ? 'Ver tienda'
+                            : null,
+                        onAction:
+                            (group.products.first['directory_only'] == true &&
+                                    group.products.first['directory_store']
+                                        is Map<String, dynamic>) ||
+                                (group.storeId.isNotEmpty &&
+                                    group.branchId.isNotEmpty)
+                            ? () {
+                                final first = group.products.first;
+                                if (first['directory_only'] == true &&
+                                    first['directory_store']
+                                        is Map<String, dynamic>) {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => StoreCategoriesScreen(
+                                        store:
+                                            first['directory_store']
+                                                as Map<String, dynamic>,
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (group.storeId.isEmpty ||
+                                    group.branchId.isEmpty) {
+                                  return;
+                                }
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => StoreCatalogScreen(
+                                      storeId: group.storeId,
+                                      branchId: group.branchId,
+                                      storeName: group.name,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: storeProductRailHeight,
+                      child: ListView.separated(
+                        padding: pad,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: group.products.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (_, index) => _ProductCard(
+                          product: group.products[index],
+                          showStore: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 132)),
               ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// ════════════════════════════════════════════════════
-//  POPULAR PRODUCT CARD (Large)
-// ════════════════════════════════════════════════════
-class _PopularProductCard extends StatelessWidget {
-  final Map<String, dynamic> item;
-  final VoidCallback onTap;
+/// One store's identifiers, display name, and popular products.
+class _StoreGroup {
+  final String storeId;
+  final String branchId;
+  final String name;
+  final List<Map<String, dynamic>> products;
 
-  const _PopularProductCard({required this.item, required this.onTap});
+  const _StoreGroup({
+    required this.storeId,
+    required this.branchId,
+    required this.name,
+    required this.products,
+  });
+}
+
+class _HomeHeader extends StatelessWidget {
+  final String? firstName;
+  final Map<String, dynamic>? address;
+  final VoidCallback onChangeAddress;
+
+  const _HomeHeader({
+    required this.firstName,
+    required this.address,
+    required this.onChangeAddress,
+  });
+
+  String get _addressLine {
+    final a = address;
+    if (a == null) return 'Elige una dirección';
+    final label = (a['label'] as String?)?.trim();
+    final line = (a['address_line1'] as String?)?.trim() ?? '';
+    if (label == null || label.isEmpty) return line;
+    return line.isEmpty ? label : '$label · $line';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final name = item['name'] as String? ?? '';
-    final imageUrl = item['image_url'] as String?;
-    final price = (item['base_price_amount'] as num?)?.toDouble() ?? 0.0;
-    final isOnOffer = item['is_on_offer'] as bool? ?? false;
-    final offerPrice = (item['offer_price_amount'] as num?)?.toDouble();
-    final storeName = item['store_name'] as String? ?? 'Tienda';
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFFF1F5F9)),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withOpacity(0.1),
-              blurRadius: 25,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final colors = FastGoColors.of(context);
+    final name = firstName == null || firstName!.isEmpty ? null : firstName;
+    final question = name == null
+        ? '¿Qué se te antoja hoy?'
+        : '¿Qué se te antoja hoy, $name?';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            // Image Section
-            SizedBox(
-              height: 192,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                   if (imageUrl != null && imageUrl.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => Container(
-                        color: Colors.grey.shade200,
-                        child: const Center(child: CircularProgressIndicator(color: AppColors.primary)),
-                      ),
-                      errorWidget: (_, _, _) => Container(
-                        color: Colors.grey.shade200, 
-                        child: const Icon(Icons.restaurant, size: 48, color: Colors.grey)
-                      ),
-                    )
-                  else
-                    Container(color: Colors.grey.shade200, child: const Icon(Icons.restaurant, size: 48, color: Colors.grey)),
-                  
-                  // Offer Badge
-                  if (isOnOffer)
-                    Positioned(
-                      top: 16,
-                      left: 16,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.accentGreen,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 8),
-                          ],
-                        ),
-                        child: const Text(
-                          'OFERTA',
-                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            
-            // Content Section
-            Padding(
-              padding: const EdgeInsets.all(20),
+            FastGoLogo(height: 27, color: colors.accent),
+            const SizedBox(width: 12),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.storefront_rounded, size: 16, color: AppColors.primary),
-                      const SizedBox(width: 4),
-                      Text(
-                        storeName,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
                   Text(
-                    name,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.slate700,
+                    'Entregar en',
+                    style: FastGoType.text(
+                      12,
+                      weight: FontWeight.w500,
+                      color: colors.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'S/ ${(isOnOffer && offerPrice != null ? offerPrice : price).toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.slate700,
-                        ),
-                      ),
-                      if (isOnOffer && offerPrice != null && offerPrice < price) ...[
-                        const SizedBox(width: 8),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            'S/ ${price.toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.slate400,
-                              decoration: TextDecoration.lineThrough,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                  Text(
+                    _addressLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FastGoType.text(
+                      15,
+                      weight: FontWeight.w600,
+                      color: colors.text,
+                    ),
                   ),
                 ],
               ),
             ),
+            TextButton(
+              onPressed: onChangeAddress,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.accentText,
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: FastGoType.text(14, weight: FontWeight.w700),
+              ),
+              child: const Text('Cambiar'),
+            ),
           ],
+        ),
+        const SizedBox(height: 16),
+        FastGoPageTitle(question, highlight: 'antoja', size: 30),
+        const SizedBox(height: 16),
+        FastGoPressable(
+          semanticLabel: 'Buscar platos, productos o tiendas',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ProductSearchScreen()),
+          ),
+          child: Container(
+            height: 50,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: colors.lineStrong),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.search, color: colors.textSecondary, size: 21),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Busca platos, productos o tiendas',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FastGoType.text(14, color: colors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryRail extends StatelessWidget {
+  final List<Map<String, dynamic>> categories;
+
+  const _CategoryRail({required this.categories});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final pad = FastGoUi.pagePadding(context);
+
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final thumbCacheSize = (64 * dpr).round().clamp(1, 512);
+
+    Widget buildCard(Map<String, dynamic> category, {double? width}) {
+      final code = category['code'] as String? ?? '';
+      var name = category['name'] as String? ?? 'Categoría';
+      if (name.toLowerCase().contains('boutique')) name = 'Boutique';
+      if (name.toLowerCase().contains('cafeter')) name = 'Café';
+      final photo =
+          FastGoUi.categoryPhoto(code) ?? FastGoUi.categoryPhoto(name);
+      return FastGoPressable(
+        semanticLabel: name,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                StoresListScreen(categoryCode: code, categoryName: name),
+          ),
+        ),
+        child: Container(
+          width: width,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  color: colors.surface,
+                  child: photo == null
+                      ? Icon(
+                          Icons.storefront_outlined,
+                          color: colors.textSecondary,
+                        )
+                      : Image.asset(
+                          photo,
+                          cacheWidth: thumbCacheSize,
+                          fit: BoxFit.cover,
+                        ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: FastGoType.text(
+                  12,
+                  weight: FontWeight.w600,
+                  color: colors.text,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final screenW = MediaQuery.sizeOf(context).width;
+    final availableW = screenW - pad.left - pad.right;
+    final cardW = (availableW - 3 * 10) / 4;
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+
+    return Padding(
+      padding: pad.copyWith(top: 18),
+      child: SizedBox(
+        height: 64.0 + 36.0 * textScale,
+        child: ClipRect(
+          child: ListView.separated(
+            padding: EdgeInsets.zero,
+            scrollDirection: Axis.horizontal,
+            itemCount: categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (_, index) =>
+                buildCard(categories[index], width: cardW),
+          ),
         ),
       ),
     );
   }
 }
-// ════════════════════════════════════════════════════
-//  HEADER — matches <header> in HTML exactly
-// ════════════════════════════════════════════════════
-class _Header extends StatelessWidget {
+
+/// "Envío gratis" card with the corner cuts of the F logo.
+class _PromoCard extends StatelessWidget {
+  final VoidCallback onTap;
+  final ValueListenable<bool> logoActiveListenable;
+
+  const _PromoCard({required this.onTap, required this.logoActiveListenable});
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 64),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.primaryDark],
-        ),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(40),
-          bottomRight: Radius.circular(40),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withOpacity(0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // dot‑pattern overlay
-          Positioned.fill(child: CustomPaint(painter: _DotPainter(0.15))),
-          Column(
+    final colors = FastGoColors.of(context);
+    return FastGoPressable(
+      onTap: onTap,
+      semanticLabel: 'Envío gratis en tu primer pedido. Ver ofertas',
+      child: ClipPath(
+        clipper: const FastGoCornerCut(22),
+        child: Container(
+          height: 120,
+          color: const Color(0xFF9D310D),
+          child: Stack(
             children: [
-              // ── Top row: location + bell ──
-              Row(
-                children: [
-                  // location icon
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: Colors.white.withOpacity(0.3)),
-                    ),
-                    child: const Icon(Icons.location_on,
-                        color: Colors.white, size: 24),
+              Positioned(
+                right: -34,
+                top: -30,
+                child: Container(
+                  width: 190,
+                  height: 190,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.accent.withValues(alpha: .28),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'ENTREGAR EN',
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.7),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                        const Text(
-                          'Tingo María, PE',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // bell icon
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: Colors.white.withOpacity(0.3)),
-                    ),
-                    child: Stack(
-                      children: [
-                        const Icon(Icons.notifications_outlined,
-                            color: Colors.white, size: 24),
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: AppColors.accentGreen,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: AppColors.primary, width: 1),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              // ── Search bar ──
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.15),
-                      blurRadius: 30,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
                 ),
-                child: Row(
-                  children: [
-                    Icon(Icons.search, color: AppColors.slate400, size: 24),
-                    const SizedBox(width: 12),
-                    Text(
-                      '¿Qué se te antoja hoy?',
-                      style: TextStyle(
-                        color: AppColors.slate400,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+              ),
+              Positioned(
+                right: 52,
+                bottom: 16,
+                child: Container(
+                  width: 64,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(5),
+                    color: Colors.black.withValues(alpha: 0.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.4),
+                        blurRadius: 6,
+                        spreadRadius: 2,
                       ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 54,
+                top: 22,
+                child: _FloatingLogo(activeListenable: logoActiveListenable),
+              ),
+              Positioned(
+                left: 20,
+                top: 0,
+                bottom: 0,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tu primer pedido',
+                      style: FastGoType.text(13, color: Colors.white70),
+                    ),
+                    const SizedBox(height: 4),
+                    Text.rich(
+                      TextSpan(
+                        style: FastGoType.shopDisplay(28, color: Colors.white),
+                        children: [
+                          const TextSpan(text: 'Envío '),
+                          TextSpan(
+                            text: 'gratis',
+                            style: const TextStyle(color: Color(0xFFFFD735)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'en todo Tingo María',
+                      style: FastGoType.text(13, color: Colors.white70),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════
-//  CATEGORY CHIP — matches each <button> in HTML
-// ════════════════════════════════════════════════════
-class _CategoryChip extends StatelessWidget {
-  final String code;
-  final String name;
-  final String? bgColorHex;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _CategoryChip({
-    required this.code,
-    required this.name,
-    this.bgColorHex,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = HomeScreen.themeForCategory(name);
-    final customBg = HomeScreen.parseHexColor(bgColorHex);
-    final bgColor = customBg?.withOpacity(0.16) ?? theme['bg'] as Color;
-    final borderColor = customBg?.withOpacity(0.35) ?? theme['border'] as Color;
-    final iconColor = customBg ?? theme['iconColor'] as Color;
-    final icon = theme['icon'] as IconData;
-    final iconAsset = HomeScreen.iconAssetForCode(code);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 80,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: borderColor),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                  BoxShadow(
-                    color: Colors.white.withOpacity(0.4),
-                    blurRadius: 8,
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: Center(
-                child: iconAsset != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Image.asset(iconAsset, fit: BoxFit.contain),
-                      )
-                    : Icon(icon, color: iconColor, size: 36),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: AppColors.slate700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-
-}
-
-// ════════════════════════════════════════════════════
-//  PROMO BANNER — matches the HTML promo section
-// ════════════════════════════════════════════════════
-class _PromoBanner extends StatelessWidget {
-  final String imageUrl;
-  const _PromoBanner({required this.imageUrl});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withOpacity(0.1),
-            blurRadius: 25,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: AspectRatio(
-        aspectRatio: 21 / 9, // aspect-[21/9] from HTML
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // gradient bg
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.primary, Color(0xFFFB923C)], // to-orange-400
-                ),
-              ),
-            ),
-            // dot pattern
-            Positioned.fill(
-              child: Opacity(
-                opacity: 0.3,
-                child: CustomPaint(painter: _DotPainter(1)),
-              ),
-            ),
-            // text side
-            Positioned(
-              left: 24,
-              top: 0,
-              bottom: 0,
-              right: MediaQuery.of(context).size.width * 0.5 - 16,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // "Limitado" pill
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: Colors.white.withOpacity(0.3)),
-                    ),
-                    child: const Text(
-                      'LIMITADO',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Ofertas del día',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Hasta 50% de descuento',
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.9),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // image side (right half) — rounded-l-[4rem] border-l-4 border-white/20
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              width: MediaQuery.of(context).size.width * 0.5 - 16,
-              child: Container(
-                decoration: const BoxDecoration(
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(64),
-                    bottomLeft: Radius.circular(64),
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => Container(
-                          color: Colors.orange.withOpacity(0.4)),
-                      errorWidget: (_, _, _) => Container(
-                          color: Colors.orange.withOpacity(0.4)),
-                    ),
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: Container(
-                        width: 4,
-                        color: Colors.white.withOpacity(0.2),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
   }
 }
 
-// ════════════════════════════════════════════════════
-  //  STORE CARD — matches each card in HTML grid
-  // ════════════════════════════════════════════════════
-  // ignore: unused_element
-  class _StoreCard extends StatelessWidget {
-  final Map<String, dynamic> store;
-  final VoidCallback onTap;
+class _FloatingLogo extends StatefulWidget {
+  const _FloatingLogo({required this.activeListenable});
 
-  const _StoreCard({required this.store, required this.onTap});
+  final ValueListenable<bool> activeListenable;
 
   @override
-  Widget build(BuildContext context) {
-    final storeId = store['id'] as String?;
-    final name = store['name'] as String? ?? 'Tienda';
-    final imageUrl =
-        store['image_url'] as String? ?? store['cover_image_url'] as String?;
-    final rating = store['avg_rating'] != null
-        ? (store['avg_rating'] as num).toDouble()
-        : null;
-    final prepTime = store['prep_time_min'] as int? ?? 20;
-    final category = store['category'] as Map?;
-    final categoryName = category?['name'] as String? ?? '';
-    final badge = store['badge'] as String? ?? 'free_delivery';
-    final isFavorite = storeId != null
-        ? context.watch<FavoritesProvider>().isFavorite(storeId)
-        : false;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFFF1F5F9)),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withOpacity(0.1),
-              blurRadius: 25,
-              offset: const Offset(0, 10),
-            ),
-            BoxShadow(
-              color: AppColors.primary.withOpacity(0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Image section (h-48 = 192px) ──
-            SizedBox(
-              height: 192,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (imageUrl != null && imageUrl.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) =>
-                          Container(color: Colors.grey.shade200),
-                      errorWidget: (_, _, _) => Container(
-                        color: Colors.grey.shade200,
-                        child: const Icon(Icons.restaurant,
-                            size: 48, color: Colors.grey),
-                      ),
-                    )
-                  else
-                    Container(
-                      color: Colors.grey.shade200,
-                      child: const Icon(Icons.restaurant,
-                          size: 48, color: Colors.grey),
-                    ),
-                  // Badge top-left
-                  Positioned(
-                    top: 16,
-                    left: 16,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: badge == 'popular'
-                            ? AppColors.primary
-                            : AppColors.accentGreen,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (badge != 'popular') ...[
-                            const Icon(Icons.bolt,
-                                color: Colors.white, size: 12),
-                            const SizedBox(width: 4),
-                          ],
-                          Text(
-                            badge == 'popular'
-                                ? 'POPULAR'
-                                : 'ENVÍO GRATIS',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  // Favorite top-right
-                  Positioned(
-                    top: 16,
-                    right: 16,
-                    child: GestureDetector(
-                      onTap: storeId != null
-                          ? () async {
-                              await context
-                                  .read<FavoritesProvider>()
-                                  .toggle(storeId);
-                            }
-                          : null,
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.9),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          isFavorite ? Icons.favorite : Icons.favorite_border,
-                          color: isFavorite
-                              ? AppColors.primary
-                              : AppColors.slate400,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // ── Info section (p-5 = 20px) ──
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.slate700,
-                          ),
-                        ),
-                      ),
-                      if (rating != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.star,
-                                  color: AppColors.primary, size: 16),
-                              const SizedBox(width: 4),
-                              Text(
-                                rating.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primary,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(Icons.schedule,
-                          size: 16, color: AppColors.slate500),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$prepTime-${prepTime + 10} min',
-                        style: TextStyle(
-                            color: AppColors.slate500, fontSize: 14),
-                      ),
-                      const SizedBox(width: 16),
-                      Container(
-                        width: 4,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.slate400.withOpacity(0.5),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Text(
-                        '$categoryName • \$\$',
-                        style: TextStyle(
-                            color: AppColors.slate500, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  State<_FloatingLogo> createState() => _FloatingLogoState();
 }
 
-// ════════════════════════════════════════════════════
-//  DOT PATTERN PAINTER — replicates .dot-pattern CSS
-// ════════════════════════════════════════════════════
-class _DotPainter extends CustomPainter {
-  final double opacity;
-  _DotPainter(this.opacity);
+class _FloatingLogoState extends State<_FloatingLogo>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 4200),
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOut,
+  );
+  late final Animation<Offset> _offset = Tween<Offset>(
+    begin: Offset.zero,
+    end: const Offset(0, -6 / 70),
+  ).animate(_curve);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white.withOpacity(opacity);
-    const spacing = 16.0;
-    for (var y = 0.0; y < size.height; y += spacing) {
-      for (var x = 0.0; x < size.width; x += spacing) {
-        canvas.drawCircle(Offset(x, y), 1, paint);
-      }
+  void initState() {
+    super.initState();
+    widget.activeListenable.addListener(_syncAnimation);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FloatingLogo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeListenable != widget.activeListenable) {
+      oldWidget.activeListenable.removeListener(_syncAnimation);
+      widget.activeListenable.addListener(_syncAnimation);
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    if (!mounted) return;
+    final reduce = AppMotion.reduceMotion(context);
+    if (reduce) {
+      _controller.stop();
+      _controller.value = 0;
+    } else if (!widget.activeListenable.value) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  void dispose() {
+    widget.activeListenable.removeListener(_syncAnimation);
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const logo = FastGoLogo(height: 70);
+    if (AppMotion.reduceMotion(context)) return logo;
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: SlideTransition(position: _offset, child: logo),
+      ),
+    );
+  }
 }
 
+class _ProductCard extends StatelessWidget {
+  final Map<String, dynamic> product;
+  final bool showStore;
 
+  const _ProductCard({required this.product, this.showStore = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final name = product['name'] as String? ?? 'Producto';
+    final store = product['store_name'] as String? ?? 'Tienda';
+    final isDirectory = product['directory_only'] == true;
+    final pricing = ProductPricing.fromProduct(product);
+    final percent = pricing.discountPercent;
+    return FastGoPressable(
+      semanticLabel: '$name de $store',
+      onTap: () {
+        if (isDirectory) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => StoreCategoriesScreen(
+                store: product['directory_store'] as Map<String, dynamic>,
+              ),
+            ),
+          );
+        } else {
+          ProductDetailSheet.show(context, product);
+        }
+      },
+      child: Container(
+        width: 164,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: colors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 164,
+              height: 114,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  FastGoImage(
+                    url: product['image_url'] as String?,
+                    width: 164,
+                    height: 114,
+                    borderRadius: BorderRadius.zero,
+                    semanticLabel: name,
+                  ),
+                  if (percent > 0)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: DiscountBadge(percent: percent),
+                    ),
+                  if (isDirectory)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xBF221610),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          'Referencial',
+                          style: FastGoType.text(
+                            10,
+                            weight: FontWeight.w600,
+                            color: const Color(0xFFFFFCF9),
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showStore) ...[
+                    Text(
+                      store,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: FastGoType.text(
+                        11.5,
+                        weight: FontWeight.w500,
+                        color: colors.textSecondary,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FastGoType.text(
+                      14.5,
+                      weight: FontWeight.w700,
+                      color: colors.text,
+                      height: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: FastGoPrice(
+                          current: pricing.effectivePrice,
+                          previous: pricing.hasOffer ? pricing.basePrice : null,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: colors.accent.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 14,
+                          color: colors.accentText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

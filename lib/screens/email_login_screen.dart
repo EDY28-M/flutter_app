@@ -1,16 +1,14 @@
-import 'dart:ui';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
-import 'auth_wrapper.dart';
 
 class _Colors {
-  static const primary = Color(0xFFEC5B13);
-  static const primaryMid = Color(0xFF9A3412);
-  static const backgroundDark = Color(0xFF221610);
-  static const buttonGreen = Color(0xFF25D366);
+  static const primary = Color(0xFFFFE5D1);
+  static const primaryMid = Color(0xFFFAF5EF);
+  static const backgroundDark = Color(0xFFFAF5EF);
+  static const buttonGreen = Color(0xFFD3420C);
 }
 
 class EmailLoginScreen extends StatefulWidget {
@@ -21,12 +19,18 @@ class EmailLoginScreen extends StatefulWidget {
 }
 
 class _EmailLoginScreenState extends State<EmailLoginScreen> {
+  static final RegExp _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isRegister = false;
   final _nameController = TextEditingController();
   final _lastNameController = TextEditingController();
+  late final TapGestureRecognizer _termsRecognizer = TapGestureRecognizer()
+    ..onTap = () {};
+  late final TapGestureRecognizer _privacyRecognizer = TapGestureRecognizer()
+    ..onTap = () {};
 
   @override
   void dispose() {
@@ -34,6 +38,8 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
     _passwordController.dispose();
     _nameController.dispose();
     _lastNameController.dispose();
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
     super.dispose();
   }
 
@@ -50,10 +56,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
         _lastNameController.text.trim(),
       );
       if (mounted && success) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const AuthWrapper()),
-          (route) => false,
-        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } else {
       final success = await auth.loginWithEmail(
@@ -61,10 +64,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
         _passwordController.text,
       );
       if (mounted && success) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const AuthWrapper()),
-          (route) => false,
-        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     }
   }
@@ -107,8 +107,8 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
                             const SizedBox(height: 32),
                             Text(
                               _isRegister ? 'Crea tu cuenta' : 'Ingresa tu correo',
-                              style: GoogleFonts.publicSans(
-                                color: Colors.white,
+                              style: FastGoType.publicSans(
+                                color: const Color(0xFF241B17),
                                 fontSize: 36,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: -0.5,
@@ -119,16 +119,22 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
                               _isRegister
                                   ? 'Regístrate con tu correo electrónico y contraseña'
                                   : 'Inicia sesión con tu correo y contraseña',
-                              style: GoogleFonts.publicSans(
-                                color: Colors.white.withOpacity(0.75),
+                              style: FastGoType.publicSans(
+                                color: const Color(0xFF655A54),
                                 fontSize: 18,
                               ),
                             ),
                             const SizedBox(height: 40),
-                            if (context.watch<AuthProvider>().error != null) ...[
-                              _buildErrorBanner(),
-                              const SizedBox(height: 20),
-                            ],
+                            Selector<AuthProvider, String?>(
+                              selector: (_, auth) => auth.error,
+                              builder: (_, error, _) {
+                                if (error == null) return const SizedBox.shrink();
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 20),
+                                  child: _buildErrorBanner(error),
+                                );
+                              },
+                            ),
                             if (_isRegister) ...[
                               _buildInput(
                                 controller: _nameController,
@@ -155,8 +161,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
                               keyboardType: TextInputType.emailAddress,
                               validator: (v) {
                                 if (v == null || v.trim().isEmpty) return 'Requerido';
-                                if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                                    .hasMatch(v.trim())) {
+                                if (!_emailRe.hasMatch(v.trim())) {
                                   return 'Correo inválido';
                                 }
                                 return null;
@@ -199,10 +204,9 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
   }
 
   Widget _buildOverlay() {
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: Opacity(
-          opacity: 0.12,
+    return const Positioned.fill(
+      child: RepaintBoundary(
+        child: IgnorePointer(
           child: CustomPaint(
             painter: _DotPatternPainter(),
           ),
@@ -222,18 +226,12 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.1),
+                color: const Color(0xFFFFFCF9),
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withOpacity(0.2)),
+                border: Border.all(color: const Color(0xFFE8DED5)),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: const Center(
-                    child: Icon(Icons.arrow_back, color: Colors.white, size: 24),
-                  ),
-                ),
+              child: const Center(
+                child: Icon(Icons.arrow_back, color: Color(0xFF241B17), size: 24),
               ),
             ),
           ),
@@ -242,22 +240,22 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
     );
   }
 
-  Widget _buildErrorBanner() {
+  Widget _buildErrorBanner(String error) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.35),
+        color: const Color(0xFFFCE8E5),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withOpacity(0.1)),
+        border: Border.all(color: const Color(0xFFE8DED5)),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: Colors.amber[200], size: 24),
+          const Icon(Icons.error_outline, color: Color(0xFFB3261E), size: 24),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              context.watch<AuthProvider>().error!,
-              style: GoogleFonts.publicSans(color: Colors.white, fontSize: 14),
+              error,
+              style: FastGoType.publicSans(color: const Color(0xFF241B17), fontSize: 14),
             ),
           ),
         ],
@@ -274,81 +272,87 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
     bool obscureText = false,
     String? Function(String?)? validator,
   }) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.05),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withOpacity(0.1)),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8DED5)),
+      ),
+      child: TextFormField(
+        controller: controller,
+        keyboardType: keyboardType,
+        obscureText: obscureText,
+        validator: validator,
+        cursorColor: const Color(0xFFD3420C),
+        style: FastGoType.publicSans(color: const Color(0xFF241B17), fontSize: 17),
+        decoration: InputDecoration(
+          filled: false,
+          labelText: label,
+          hintText: hint,
+          labelStyle: FastGoType.publicSans(color: const Color(0xFF655A54)),
+          floatingLabelStyle: FastGoType.publicSans(color: const Color(0xFFC23A0B)),
+          hintStyle: FastGoType.publicSans(color: const Color(0xFF655A54)),
+          prefixIcon: Icon(
+            icon,
+            color: const Color(0xFF655A54),
+            size: 22,
           ),
-          child: TextFormField(
-            controller: controller,
-            keyboardType: keyboardType,
-            obscureText: obscureText,
-            validator: validator,
-            style: GoogleFonts.publicSans(color: Colors.white, fontSize: 17),
-            decoration: InputDecoration(
-              labelText: label,
-              hintText: hint,
-              labelStyle: GoogleFonts.publicSans(color: Colors.white.withOpacity(0.6)),
-              hintStyle: GoogleFonts.publicSans(color: Colors.white.withOpacity(0.35)),
-              prefixIcon: Icon(
-                icon,
-                color: Colors.white.withOpacity(0.6),
-                size: 22,
-              ),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-              errorStyle: GoogleFonts.publicSans(color: Colors.amber[200], fontSize: 12),
-            ),
-          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          errorBorder: InputBorder.none,
+          focusedErrorBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          errorStyle: FastGoType.publicSans(color: const Color(0xFFB3261E), fontSize: 12),
         ),
       ),
     );
   }
 
   Widget _buildSubmitButton() {
-    final auth = context.watch<AuthProvider>();
-    return Material(
-      color: _Colors.buttonGreen,
-      borderRadius: BorderRadius.circular(16),
-      elevation: 8,
-      shadowColor: _Colors.buttonGreen.withOpacity(0.3),
-      child: InkWell(
-        onTap: auth.isLoading ? null : _submit,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          height: 64,
-          alignment: Alignment.center,
-          child: auth.isLoading
-              ? const SizedBox(
-                  height: 28,
-                  width: 28,
-                  child: CircularProgressIndicator(
-                    color: Color(0xFF172211),
-                    strokeWidth: 2.5,
-                  ),
-                )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _isRegister ? 'Registrarme' : 'Continuar',
-                      style: GoogleFonts.publicSans(
-                        color: const Color(0xFF172211),
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+    return Selector<AuthProvider, bool>(
+      selector: (_, auth) => auth.isLoading,
+      builder: (_, isLoading, _) {
+        return Material(
+          color: _Colors.buttonGreen,
+          borderRadius: BorderRadius.circular(16),
+          elevation: 8,
+          shadowColor: _Colors.buttonGreen.withValues(alpha: 0.3),
+          child: InkWell(
+            onTap: isLoading ? null : _submit,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              height: 64,
+              alignment: Alignment.center,
+              child: isLoading
+                  ? const SizedBox(
+                      height: 28,
+                      width: 28,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.5,
                       ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          _isRegister ? 'Registrarme' : 'Continuar',
+                          style: FastGoType.publicSans(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.arrow_forward, color: Colors.white, size: 22),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Icon(Icons.arrow_forward, color: const Color(0xFF172211), size: 22),
-                  ],
-                ),
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -362,11 +366,11 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
         _isRegister
             ? '¿Ya tienes cuenta? Inicia sesión'
             : '¿No tienes cuenta? Regístrate',
-        style: GoogleFonts.publicSans(
-          color: Colors.white.withOpacity(0.9),
+        style: FastGoType.publicSans(
+          color: const Color(0xFFC23A0B),
           fontSize: 15,
           decoration: TextDecoration.underline,
-          decorationColor: Colors.white.withOpacity(0.6),
+          decorationColor: const Color(0xFF655A54),
         ),
       ),
     );
@@ -378,19 +382,19 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
       child: RichText(
         textAlign: TextAlign.center,
         text: TextSpan(
-          style: GoogleFonts.publicSans(color: Colors.white.withOpacity(0.5), fontSize: 12),
+          style: FastGoType.publicSans(color: const Color(0xFF655A54), fontSize: 12),
           children: [
             const TextSpan(text: 'Al continuar, aceptas nuestros '),
             TextSpan(
               text: 'Términos y Condiciones',
-              style: GoogleFonts.publicSans(decoration: TextDecoration.underline),
-              recognizer: TapGestureRecognizer()..onTap = () {},
+              style: FastGoType.publicSans(decoration: TextDecoration.underline),
+              recognizer: _termsRecognizer,
             ),
             const TextSpan(text: ' y nuestra '),
             TextSpan(
               text: 'Política de Privacidad',
-              style: GoogleFonts.publicSans(decoration: TextDecoration.underline),
-              recognizer: TapGestureRecognizer()..onTap = () {},
+              style: FastGoType.publicSans(decoration: TextDecoration.underline),
+              recognizer: _privacyRecognizer,
             ),
             const TextSpan(text: '.'),
           ],
@@ -401,9 +405,12 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
 }
 
 class _DotPatternPainter extends CustomPainter {
+  const _DotPatternPainter();
+
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white;
+    final paint = Paint()
+      ..color = const Color(0xFFF0A77C).withValues(alpha: 0.12);
     const spacing = 28.0;
     for (var y = 0.0; y < size.height * 0.4; y += spacing) {
       for (var x = 0.0; x < size.width; x += spacing) {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
 
 import '../config/app_config.dart';
+import 'api_client.dart';
 import 'auth_service.dart';
 
 /// App-wide singleton that owns the Socket.IO connection to the backend and
@@ -20,12 +21,20 @@ class SocketService {
   SocketService._internal();
 
   static final SocketService instance = SocketService._internal();
+  static const int _maxAuthRefreshAttempts = 3;
+  static const Duration _authResetStabilityDelay = Duration(seconds: 3);
 
   socket_io.Socket? _socket;
+  Timer? _authResetTimer;
   bool _connecting = false;
   bool _hasConnectedOnce = false;
+  bool _refreshingAuth = false;
+  int _authRefreshAttempts = 0;
+  int _generation = 0;
 
   final _orderStatusController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final _riderLocationController =
       StreamController<Map<String, dynamic>>.broadcast();
   final _reconnectedController = StreamController<void>.broadcast();
 
@@ -33,12 +42,58 @@ class SocketService {
   Stream<Map<String, dynamic>> get orderStatusChanges =>
       _orderStatusController.stream;
 
+  /// Emits the payload of every `rider_location_updated` event received.
+  Stream<Map<String, dynamic>> get riderLocationUpdates =>
+      _riderLocationController.stream;
+
   /// Fires after every successful connection that is NOT the first one for
   /// this instance, so screens know they may have missed events while the
   /// socket was offline and should re-fetch via REST.
   Stream<void> get onReconnected => _reconnectedController.stream;
 
   bool get isConnected => _socket?.connected ?? false;
+
+  bool _isAuthError(dynamic error) {
+    final text = '$error'.toLowerCase();
+    return text.contains('jwt') ||
+        text.contains('token') ||
+        text.contains('auth') ||
+        text.contains('unauthorized') ||
+        text.contains('expired') ||
+        text.contains('401') ||
+        text.contains('403');
+  }
+
+  void _cancelAuthResetTimer() {
+    _authResetTimer?.cancel();
+    _authResetTimer = null;
+  }
+
+  void _dropSocket(socket_io.Socket socket) {
+    if (!identical(_socket, socket)) return;
+    _cancelAuthResetTimer();
+    socket.dispose();
+    _socket = null;
+  }
+
+  Future<void> _refreshAndReconnect(
+    socket_io.Socket socket,
+    int generation,
+  ) async {
+    if (_refreshingAuth || generation != _generation) return;
+    _dropSocket(socket);
+    if (_authRefreshAttempts >= _maxAuthRefreshAttempts) return;
+
+    _refreshingAuth = true;
+    _authRefreshAttempts++;
+    try {
+      final refreshed = await ApiClient.refreshAccessToken();
+      if (!refreshed || generation != _generation) return;
+      unawaited(connect());
+    } finally {
+      if (generation == _generation) _refreshingAuth = false;
+    }
+  }
 
   /// Connects to the backend socket. No-op if a socket already exists (the
   /// library owns reconnection from there) or a connection attempt is in
@@ -50,11 +105,14 @@ class SocketService {
     // duplicate sockets, each delivering every event again.
     if (_connecting || _socket != null) return;
 
-    final token = await AuthService.accessToken;
-    if (token == null || token.isEmpty) return;
-
+    // Claim the connecting lock BEFORE awaiting async storage reads so
+    // concurrent callers cannot slip past the guard and leak sockets.
     _connecting = true;
+    final generation = _generation;
     try {
+      final token = await AuthService.accessToken;
+      if (token == null || token.isEmpty || generation != _generation) return;
+
       // The socket lives at the server ROOT, not under `/api`. A path
       // component here would be parsed by socket_io_client as a NAMESPACE
       // (e.g. `/api`) rather than a URL path, which the server doesn't have
@@ -62,26 +120,36 @@ class SocketService {
       // this correct even if apiBaseUrl ever gains a path.
       final origin = Uri.parse(AppConfig.apiBaseUrl).origin;
 
-      final socket = socket_io.io(
-        origin,
-        socket_io.OptionBuilder()
-            .setTransports(['websocket'])
-            .disableAutoConnect()
-            // Called again on every (re)connection attempt, including the
-            // first one, so the handshake always carries the CURRENT access
-            // token even if it was refreshed by ApiClient while offline.
-            .setAuthFn((callback) {
-              unawaited(
-                AuthService.accessToken.then(
-                  (currentToken) => callback({'token': currentToken ?? ''}),
-                ),
-              );
-            })
-            .build(),
-      );
+      final options = socket_io.OptionBuilder()
+          .setTransports(['websocket'])
+          .disableAutoConnect()
+          // Called again on every (re)connection attempt, including the
+          // first one, so the handshake always carries the CURRENT access
+          // token even if it was refreshed by ApiClient while offline.
+          .setAuthFn((callback) {
+            unawaited(
+              AuthService.accessToken.then(
+                (currentToken) => callback({'token': currentToken ?? ''}),
+              ),
+            );
+          });
+      if (AppConfig.useNgrok) {
+        options.setExtraHeaders({'ngrok-skip-browser-warning': 'true'});
+      }
+
+      final socket = socket_io.io(origin, options.build());
       _socket = socket;
 
       socket.onConnect((_) {
+        if (!identical(_socket, socket)) return;
+        // EventsGateway authenticates post-handshake and disconnects on invalid
+        // JWTs; only reset the retry budget once the connection stays stable.
+        _cancelAuthResetTimer();
+        _authResetTimer = Timer(_authResetStabilityDelay, () {
+          if (identical(_socket, socket) && socket.connected) {
+            _authRefreshAttempts = 0;
+          }
+        });
         if (_hasConnectedOnce) {
           _reconnectedController.add(null);
         }
@@ -93,25 +161,33 @@ class SocketService {
         if (payload != null) _orderStatusController.add(payload);
       });
 
+      socket.on('rider_location_updated', (data) {
+        final payload = _asStringKeyedMap(data);
+        if (payload != null) _riderLocationController.add(payload);
+      });
+
       socket.onConnectError((error) {
         debugPrint('SocketService: connect_error -> $error');
+        if (_isAuthError(error) && identical(_socket, socket)) {
+          unawaited(_refreshAndReconnect(socket, generation));
+        }
       });
 
       socket.onDisconnect((reason) {
         debugPrint('SocketService: disconnected ($reason)');
-        // The server kicked us (e.g. rejected/expired token). The library
-        // does NOT auto-reconnect in this case, so drop the dead socket and
-        // let the next connect() — after a login or token refresh — build a
-        // fresh one instead of no-op'ing against it forever.
-        if (reason == 'io server disconnect' && identical(_socket, socket)) {
-          socket.dispose();
-          _socket = null;
+        if (!identical(_socket, socket)) return;
+        _cancelAuthResetTimer();
+        // The server kicked us (e.g. rejected/expired token). Drop the dead
+        // socket and try refreshing the token before rebuilding it, rather than
+        // looping forever with a stale JWT.
+        if (reason == 'io server disconnect') {
+          unawaited(_refreshAndReconnect(socket, generation));
         }
       });
 
       socket.connect();
     } finally {
-      _connecting = false;
+      if (generation == _generation) _connecting = false;
     }
   }
 
@@ -124,9 +200,13 @@ class SocketService {
   /// Fully disconnects and disposes the socket (e.g. on logout), so a new
   /// login gets a fresh connection/identity instead of reusing stale auth.
   void disconnect() {
+    _generation++;
+    _cancelAuthResetTimer();
     _socket?.dispose();
     _socket = null;
     _hasConnectedOnce = false;
     _connecting = false;
+    _refreshingAuth = false;
+    _authRefreshAttempts = 0;
   }
 }

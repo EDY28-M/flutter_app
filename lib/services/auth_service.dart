@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'api_client.dart';
+import 'store_service.dart';
 import '../config/app_config.dart';
 
 class AuthService {
@@ -21,10 +22,20 @@ class AuthService {
 
   static Future<Map<String, dynamic>?> get user async {
     if (_user != null) return _user;
-    final json = await _storage.read(key: _keyUser);
-    if (json == null) return null;
-    _user = jsonDecode(json) as Map<String, dynamic>;
-    return _user;
+    try {
+      final json = await _storage.read(key: _keyUser);
+      if (json == null || json.isEmpty) return null;
+      final decoded = jsonDecode(json);
+      if (decoded is Map<String, dynamic>) {
+        _user = decoded;
+        return _user;
+      }
+    } catch (_) {
+      try {
+        await _storage.delete(key: _keyUser);
+      } catch (_) {}
+    }
+    return null;
   }
 
   static Future<bool> get isLoggedIn async {
@@ -54,10 +65,15 @@ class AuthService {
   static Future<void> clearSession() async {
     _user = null;
     ApiClient.clearTokens();
-    await _storage.delete(key: _keyAccessToken);
-    await _storage.delete(key: _keyRefreshToken);
-    await _storage.delete(key: _keyUser);
-    await _googleSignIn.signOut();
+    StoreService.clearCache();
+    try {
+      await _storage.delete(key: _keyAccessToken);
+      await _storage.delete(key: _keyRefreshToken);
+      await _storage.delete(key: _keyUser);
+    } catch (_) {}
+    try {
+      await _googleSignIn.signOut();
+    } catch (_) {}
   }
 
   static Future<Map<String, dynamic>> signInWithGoogle() async {
@@ -73,13 +89,13 @@ class AuthService {
       body: {'id_token': idToken},
     );
 
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
       await _saveSession(json);
       return json;
     }
     throw Exception(
-      (json['message'] as String?) ?? 'Error en Google Sign-In',
+      ApiClient.extractErrorMessage(response.body, 'Error en Google Sign-In'),
     );
   }
 
@@ -98,7 +114,9 @@ class AuthService {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return json;
       }
-      throw Exception((json['message'] as String?) ?? 'Error al enviar OTP');
+      throw Exception(
+        ApiClient.extractErrorMessage(response.body, 'Error al enviar OTP'),
+      );
     } on FormatException catch (_) {
       throw Exception(
         'Servidor no disponible. Verifica que el backend (npm run start) y ngrok estén corriendo.',
@@ -137,12 +155,14 @@ class AuthService {
       body: {'phone_e164': phoneE164, 'otp_code': otpCode},
     );
 
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
       await _saveSession(json);
       return json;
     }
-    throw Exception((json['message'] as String?) ?? 'Credenciales inválidas');
+    throw Exception(
+      ApiClient.extractErrorMessage(response.body, 'Credenciales inválidas'),
+    );
   }
 
   static Future<Map<String, dynamic>> register({
@@ -164,12 +184,14 @@ class AuthService {
 
     final response = await ApiClient.post('/api/auth/register', body: body);
 
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
       await _saveSession(json);
       return json;
     }
-    throw Exception((json['message'] as String?) ?? 'Error al registrarse');
+    throw Exception(
+      ApiClient.extractErrorMessage(response.body, 'Error al registrarse'),
+    );
   }
 
   static Future<Map<String, dynamic>> loginWithEmail({
@@ -181,15 +203,20 @@ class AuthService {
       body: {'email': email, 'password': password},
     );
 
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
       await _saveSession(json);
       return json;
     }
-    throw Exception((json['message'] as String?) ?? 'Credenciales inválidas');
+    throw Exception(
+      ApiClient.extractErrorMessage(response.body, 'Credenciales inválidas'),
+    );
   }
 
   static Future<void> signOut() async {
+    try {
+      await ApiClient.post('/api/auth/logout', useAuth: true);
+    } catch (_) {}
     await clearSession();
   }
 }

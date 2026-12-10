@@ -25,11 +25,13 @@ class FavoritesProvider with ChangeNotifier {
   Future<bool> toggle(String storeId) async {
     final isFav = _favoriteStoreIds.contains(storeId);
     try {
+      final ok = isFav
+          ? await FavoritesService.remove(storeId)
+          : await FavoritesService.add(storeId);
+      if (!ok) return isFav;
       if (isFav) {
-        await FavoritesService.remove(storeId);
         _favoriteStoreIds.remove(storeId);
       } else {
-        await FavoritesService.add(storeId);
         _favoriteStoreIds.add(storeId);
       }
       notifyListeners();
@@ -37,5 +39,11 @@ class FavoritesProvider with ChangeNotifier {
     } catch (_) {
       return isFav;
     }
+  }
+
+  void clear({bool notify = true}) {
+    _favoriteStoreIds = {};
+    _loaded = false;
+    if (notify) notifyListeners();
   }
 }

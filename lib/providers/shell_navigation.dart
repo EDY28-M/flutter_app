@@ -14,4 +14,10 @@ class ShellNavigation extends ChangeNotifier {
     _current = item;
     notifyListeners();
   }
+
+  void reset({bool notify = true}) {
+    if (_current == NavItem.home) return;
+    _current = NavItem.home;
+    if (notify) notifyListeners();
+  }
 }

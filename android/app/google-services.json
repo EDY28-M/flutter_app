@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "649756744378",
+    "project_id": "fastgo-f6f1a",
+    "storage_bucket": "fastgo-f6f1a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:649756744378:android:23e16a589e5ac919748083",
+        "android_client_info": {
+          "package_name": "com.example.flutter_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9h17HHaZBwn9DJtbrZ2Vofujf95DdcDQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

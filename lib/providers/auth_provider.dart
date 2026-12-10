@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import '../core/app_navigator.dart';
+import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../services/fcm_service.dart';
 import '../services/socket_service.dart';
+import '../services/store_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -20,7 +24,30 @@ class AuthProvider extends ChangeNotifier {
   Map<String, dynamic>? get user => _user;
 
   AuthProvider() {
+    ApiClient.onSessionExpired = _handleSessionExpired;
     _checkAuth();
+  }
+
+  @override
+  void dispose() {
+    if (ApiClient.onSessionExpired == _handleSessionExpired) {
+      ApiClient.onSessionExpired = null;
+    }
+    super.dispose();
+  }
+
+  void _handleSessionExpired() {
+    if (!_isLoggedIn) return;
+    SocketService.instance.disconnect();
+    FCMService.instance.clearLocalToken();
+    StoreService.clearCache();
+    unawaited(AuthService.clearSession());
+    _isLoggedIn = false;
+    _user = null;
+    _isLoading = false;
+    _error = null;
+    notifyListeners();
+    appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   Future<void> _checkAuth() async {
@@ -30,10 +57,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     // Fire-and-forget: covers both session restore on app start and every
-    // successful login (all login methods call _checkAuth on success).
-    // Never blocks the auth flow if the socket server is unreachable.
+    // successful login/register (all auth methods call _checkAuth on success).
+    // Never blocks the auth flow if the socket server or push service is unavailable.
     if (_isLoggedIn) {
       unawaited(SocketService.instance.connect());
+      unawaited(FCMService.instance.syncTokenWithBackend());
     }
   }
 
@@ -51,10 +79,13 @@ class AuthProvider extends ChangeNotifier {
 
   static String _userFriendlyError(String e) {
     if (e.contains('TimeoutException') || e.contains('Connection timeout')) {
-      return 'La conexión tardó demasiado. Revisa tu internet.';
+      return 'FastGo no respondió a tiempo. Revisa tu conexión e intenta de nuevo.';
     }
-    if (e.contains('SocketException') || e.contains('Connection refused')) {
-      return 'No se pudo conectar. Revisa tu conexión.';
+    if (e.contains('SocketException') ||
+        e.contains('ClientException') ||
+        e.contains('Connection refused') ||
+        e.contains('Failed host lookup')) {
+      return 'No se pudo conectar con el servidor de FastGo. Intenta de nuevo cuando esté disponible.';
     }
     return e.replaceFirst('Exception: ', '');
   }
@@ -147,6 +178,8 @@ class AuthProvider extends ChangeNotifier {
   Future<void> signOut() async {
     _setLoading(false);
     SocketService.instance.disconnect();
+    StoreService.clearCache();
+    await FCMService.instance.unregisterFromBackend();
     await AuthService.signOut();
     _isLoggedIn = false;
     _user = null;

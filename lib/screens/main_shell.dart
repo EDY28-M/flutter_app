@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../core/app_colors.dart';
 import '../providers/auth_provider.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorites_provider.dart';
 import '../providers/orders_provider.dart';
 import '../providers/shell_navigation.dart';
 import '../widgets/bottom_nav_bar.dart';
-import 'home_screen.dart';
-import 'orders_screen.dart';
-import 'offers_screen.dart';
+import '../widgets/cart_summary_bar.dart';
 import 'cart_screen.dart';
+import 'home_screen.dart';
+import 'offers_screen.dart';
+import 'orders_screen.dart';
 import 'profile_screen.dart';
 import 'welcome_screen.dart';
 
@@ -22,79 +22,90 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
+  static const List<Widget> _tabs = [
+    HomeScreen(),
+    OffersScreen(showBackButton: false),
+    OrdersScreen(),
+    ProfileScreen(),
+  ];
+
+  late final ShellNavigation _shellNav;
+  final Set<int> _visitedTabs = {NavItem.home.index};
+
   @override
   void initState() {
     super.initState();
+    _shellNav = context.read<ShellNavigation>();
+    _visitedTabs.add(_shellNav.current.index);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _shellNav.goTo(NavItem.home);
       context.read<CartProvider>().loadMyCarts();
       context.read<FavoritesProvider>().load();
     });
-    // Fires on every tab switch, whether it's a bottom-nav tap or a
-    // programmatic jump (e.g. checkout success), so "Pedidos" always
-    // refetches instead of showing whatever it last loaded.
-    context.read<ShellNavigation>().addListener(_onTabChanged);
+    _shellNav.addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    context.read<ShellNavigation>().removeListener(_onTabChanged);
+    _shellNav.removeListener(_onTabChanged);
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (context.read<ShellNavigation>().current == NavItem.orders) {
+    if (!mounted) return;
+    _visitedTabs.add(_shellNav.current.index);
+    if (_shellNav.current == NavItem.orders) {
       context.read<OrdersProvider>().load(silent: true);
     }
   }
 
+  void _openCart() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = context.watch<ShellNavigation>().current;
-    return Consumer<AuthProvider>(
-      builder: (_, auth, __) {
-        if (!auth.isLoggedIn) {
-          return const WelcomeScreen();
-        }
-        return Scaffold(
-          resizeToAvoidBottomInset: false,
-          body: IndexedStack(
-            index: current.index,
-            children: const [
-              HomeScreen(),
-              OrdersScreen(),
-              OffersScreen(),
-              CartScreen(),
-              ProfileScreen(),
-            ],
-          ),
-          bottomNavigationBar: Consumer<CartProvider>(
-            builder: (_, cart, __) => BottomNavigationBar(
-              currentIndex: current.index,
-              onTap: (i) =>
-                  context.read<ShellNavigation>().goTo(NavItem.values[i]),
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: AppColors.primary,
-              selectedItemColor: Colors.white,
-              unselectedItemColor: Colors.white70,
-              items: [
-                const BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Inicio'),
-                const BottomNavigationBarItem(icon: Icon(Icons.receipt_long_rounded), label: 'Pedidos'),
-                const BottomNavigationBarItem(icon: Icon(Icons.local_offer_rounded), label: 'Ofertas'),
-                BottomNavigationBarItem(
-                  icon: cart.totalItemCount > 0
-                      ? Badge(
-                          label: Text('${cart.totalItemCount > 99 ? "99+" : cart.totalItemCount}'),
-                          child: const Icon(Icons.shopping_cart_rounded),
-                        )
-                      : const Icon(Icons.shopping_cart_rounded),
-                  label: 'Carrito',
-                ),
-                const BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Perfil'),
-              ],
-            ),
-          ),
-        );
-      },
+    final isLoggedIn = context.select<AuthProvider, bool>(
+      (auth) => auth.isLoggedIn,
+    );
+    if (!isLoggedIn) return const WelcomeScreen();
+
+    final current = context.select<ShellNavigation, NavItem>(
+      (nav) => nav.current,
+    );
+    _visitedTabs.add(current.index);
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
+      extendBody: true,
+      body: IndexedStack(
+        index: current.index,
+        children: [
+          for (var i = 0; i < _tabs.length; i++)
+            _visitedTabs.contains(i)
+                ? TickerMode(
+                    enabled: current.index == i,
+                    child: _tabs[i],
+                  )
+                : const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: Selector<CartProvider, ({int count, double total})>(
+        selector: (_, cart) => (
+          count: cart.totalItemCount,
+          total: CartSummaryBar.summaryOf(cart).total,
+        ),
+        builder: (context, summary, _) => BottomNavBar(
+          current: current,
+          onTap: (item) => context.read<ShellNavigation>().goTo(item),
+          cartCount: summary.count,
+          cartTotal: summary.total,
+          onCart: _openCart,
+        ),
+      ),
     );
   }
 }

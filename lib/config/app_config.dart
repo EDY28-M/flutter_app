@@ -22,7 +22,8 @@ class AppConfig {
   /// 1. Pon useNgrok = true
   /// 2. Pega tu URL de ngrok en apiBaseUrlNgrok (cambia cada vez que reinicias ngrok)
   static const bool useNgrok = false;
-  static const String apiBaseUrlNgrok = 'https://8f83-190-43-252-228.ngrok-free.app';
+  static const String apiBaseUrlNgrok =
+      'https://8f83-190-43-252-228.ngrok-free.app';
 
   /// Host local correcto según la plataforma donde corre la app.
   /// En debug se asume emulador/simulador; en release, dispositivo real.
@@ -43,5 +44,52 @@ class AppConfig {
   }
 
   /// Prioridad: ngrok > plataforma local
-  static String get apiBaseUrl => _localBaseUrl;
+  static String get apiBaseUrl {
+    const configured = String.fromEnvironment('API_BASE_URL');
+    return configured.isEmpty ? _localBaseUrl : configured;
+  }
+
+  /// Resolves relative `/uploads/...` paths and rewrites `localhost:3001` /
+  /// `127.0.0.1:3001` media URLs using the active media origin (scheme, host,
+  /// and port) so emulators, physical devices, and HTTPS/ngrok tunnels all load
+  /// uploaded media cleanly.
+  static String? resolveMediaUrl(String? raw, {String? baseUrl}) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    final apiUri = Uri.parse(baseUrl ?? apiBaseUrl);
+    final isLocalOrIp =
+        apiUri.host == 'localhost' ||
+        apiUri.host == '127.0.0.1' ||
+        apiUri.host == '10.0.2.2' ||
+        RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(apiUri.host);
+    final mediaOriginUri = isLocalOrIp
+        ? Uri(scheme: apiUri.scheme, host: apiUri.host, port: 3001)
+        : Uri(
+            scheme: apiUri.scheme,
+            host: apiUri.host,
+            port: apiUri.hasPort ? apiUri.port : null,
+          );
+    final mediaOrigin = mediaOriginUri.origin;
+
+    if (trimmed.startsWith('/uploads/')) {
+      return '$mediaOrigin$trimmed';
+    }
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null &&
+        (uri.host == 'localhost' || uri.host == '127.0.0.1') &&
+        uri.port == 3001) {
+      return mediaOriginUri
+          .replace(
+            path: uri.path,
+            query: uri.hasQuery ? uri.query : null,
+            fragment: uri.hasFragment ? uri.fragment : null,
+          )
+          .toString();
+    }
+
+    return trimmed;
+  }
 }

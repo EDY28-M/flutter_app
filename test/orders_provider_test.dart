@@ -82,5 +82,56 @@ void main() {
       expect(provider.lastError, isNull);
       expect(provider.isLoading, isFalse);
     });
+
+    test('applyRiderLocationUpdate updates matching active order in place without reloading', () async {
+      var fetchCount = 0;
+      final provider = OrdersProvider(
+        listenToSocket: false,
+        fetchOrders: ({String tab = 'active'}) async {
+          fetchCount++;
+          if (tab == 'active') {
+            return [
+              {'id': 'order-1', 'status': 'on_the_way'},
+            ];
+          }
+          return [];
+        },
+      );
+
+      await provider.load();
+      expect(fetchCount, 2);
+
+      var notified = 0;
+      provider.addListener(() => notified++);
+
+      provider.applyRiderLocationUpdate({
+        'order_id': 'order-1',
+        'lat': -9.297,
+        'lng': -75.999,
+        'heading': 90.0,
+        'speed_kph': 28.0,
+        'accuracy_meters': 5.0,
+        'recorded_at': '2026-12-09T19:00:00Z',
+      });
+
+      expect(fetchCount, 2);
+      expect(notified, 1);
+      expect(provider.active.single['rider_location'], {
+        'lat': -9.297,
+        'lng': -75.999,
+        'heading': 90.0,
+        'speed_kph': 28.0,
+        'accuracy_meters': 5.0,
+        'recorded_at': '2026-12-09T19:00:00Z',
+      });
+
+      // Non-matching order_id does not notify listeners.
+      provider.applyRiderLocationUpdate({
+        'order_id': 'other-order',
+        'lat': -9.3,
+        'lng': -76.0,
+      });
+      expect(notified, 1);
+    });
   });
 }

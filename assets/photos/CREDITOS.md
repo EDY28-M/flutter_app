@@ -1,5 +1,21 @@
 # Photo credits
 
+## Local catalog reference photos
+
+These photos illustrate products, not the actual dishes or stock of the mapped establishments.
+
+| Asset | Source / attribution | License |
+| --- | --- | --- |
+| local_tacacho.jpg | [Mayimbú](https://commons.wikimedia.org/wiki/File:Tacacho_con_cecina.jpg) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| local_juane.jpg | [Neil Vega Murrieta](https://commons.wikimedia.org/wiki/File:Juane,_plato_emblema_de_la_selva_del_Per%C3%BA.jpg) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
+| local_ceviche.jpg | [ProjectManhattan](https://commons.wikimedia.org/wiki/File:Ceviche_at_Peru.jpg) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| local_leche.jpg | [FiveRings](https://commons.wikimedia.org/wiki/File:Milk-bottle.jpg) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| local_cepillo.png | [Roberto Ettore](https://commons.wikimedia.org/wiki/File:Cepillo_de_dientes.png) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+
+The local originals are stored without image processing. Their display may be cropped by Flutter.
+
+## Existing Unsplash assets
+
 All photos come from [Unsplash](https://unsplash.com) under the [Unsplash License](https://unsplash.com/license): free for commercial use, attribution not required but given here.
 
 Every photo was cropped and graded with the same script (`tool/photos/grade.py`): warmer temperature, -11 % saturation, lifted blacks (matte), medium contrast, 15 % vignette and fine grain. Exported as WebP q82, max 1200 px.
@@ -23,3 +39,6 @@ Every photo was cropped and graded with the same script (`tool/photos/grade.py`)
 | `restaurant_*` | Terraza de restaurante de noche | [Aysegul Aytören](https://unsplash.com/@oldsoulframes) | https://unsplash.com/photos/ZCQcnJLFpmc |
 | `pharmacy_*` | Cruz de farmacia de noche | [Mariano Baraldi](https://unsplash.com/@nature_of_the_experiment) | https://unsplash.com/photos/IIBRFPj5LQk |
 | `rider_*` | Repartidor en moto de noche | [Victor Aldabalde](https://unsplash.com/@victoraldabalde) | https://unsplash.com/photos/UdOqQ9i3ouI |
+| `boutique_*` | Ropa colgada en una boutique | [Tyler Davis](https://unsplash.com/@tymotion) | https://unsplash.com/photos/O8lxsc1RwCQ |
+| `ferreteria_*` | Herramientas colgadas en pared de taller | [Jakub Żerdzicki](https://unsplash.com/@jakubzerdzicki) | https://unsplash.com/photos/VrF2AnqWZlo |
+| `tecnologia_*` | Celulares exhibidos en una tienda | [appshunter.io](https://unsplash.com/@appshunter) | https://unsplash.com/photos/X0WPyJzlMpk |

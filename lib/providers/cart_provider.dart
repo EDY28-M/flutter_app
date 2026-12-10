@@ -14,11 +14,52 @@ class CartProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get lastError => _lastError;
 
-  int get totalItemCount {
-    if (_currentCart != null) {
-      return (_currentCart!['item_count'] as int?) ?? 0;
+  static int _cartItemCount(Map<String, dynamic> cart) {
+    final rawCount = cart['item_count'];
+    if (rawCount is num) return rawCount.toInt();
+    final items = cart['items'];
+    if (items is List) {
+      return items.fold<int>(
+        0,
+        (sum, i) => sum + ((i is Map ? i['qty'] as num? : null)?.toInt() ?? 1),
+      );
     }
-    return _carts.fold<int>(0, (s, c) => s + ((c['item_count'] as int?) ?? 0));
+    return 0;
+  }
+
+  /// Total quantity across all non-empty carts for the global nav badge.
+  int get totalItemCount {
+    if (_carts.isNotEmpty) {
+      return _carts.fold<int>(0, (sum, c) {
+        final count = _cartItemCount(c);
+        return count > 0 ? sum + count : sum;
+      });
+    }
+    if (_currentCart != null) {
+      return _cartItemCount(_currentCart!);
+    }
+    return 0;
+  }
+
+  /// Finds the cart matching [storeId] (and optional [branchId]).
+  Map<String, dynamic>? findCart({String? storeId, String? branchId}) {
+    if (storeId == null) {
+      return _currentCart ?? (_carts.isNotEmpty ? _carts.first : null);
+    }
+    bool matches(Map<String, dynamic> cart) {
+      if (cart['store_id']?.toString() != storeId) return false;
+      if (branchId != null && branchId.isNotEmpty) {
+        return cart['branch_id']?.toString() == branchId;
+      }
+      return true;
+    }
+
+    final current = _currentCart;
+    if (current != null && matches(current)) return current;
+    for (final cart in _carts) {
+      if (matches(cart)) return cart;
+    }
+    return null;
   }
 
   void _upsertCart(Map<String, dynamic> cart) {
@@ -44,13 +85,16 @@ class CartProvider extends ChangeNotifier {
     _branchId = branchId;
   }
 
-  void clearError() {
+  void clearError({bool notify = true}) {
     _lastError = null;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   Future<void> loadCart() async {
-    if (_storeId == null || _branchId == null) {
+    if (_storeId == null ||
+        _storeId!.isEmpty ||
+        _branchId == null ||
+        _branchId!.isEmpty) {
       await loadMyCarts();
       return;
     }
@@ -58,10 +102,14 @@ class CartProvider extends ChangeNotifier {
     _lastError = null;
     notifyListeners();
     try {
-      _currentCart = await CartService.getCart(_storeId!, _branchId!);
+      final cart = await CartService.getCart(_storeId!, _branchId!);
+      _currentCart = cart;
+      if (cart['id'] != null) {
+        _upsertCart(cart);
+      }
     } catch (e) {
-      // Don't clear cart on error, just log it
-      _lastError = e.toString();
+      // Preserve local cart state on network/server errors.
+      _lastError = e.toString().replaceFirst('Exception: ', '');
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -90,7 +138,6 @@ class CartProvider extends ChangeNotifier {
       }
     } catch (e) {
       _lastError = e.toString();
-      _carts = [];
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -179,10 +226,30 @@ class CartProvider extends ChangeNotifier {
     }
   }
 
+  /// Makes one of the saved carts (one per store) the one the Carrito
+  /// screen shows and checks out.
+  void selectCart(Map<String, dynamic> cart) {
+    _applyCurrentCart(cart);
+    notifyListeners();
+  }
+
   void clearCurrent() {
+    final currentId = _currentCart?['id'];
+    if (currentId != null) {
+      _carts.removeWhere((c) => c['id'] == currentId);
+    }
     _currentCart = null;
     _storeId = null;
     _branchId = null;
     notifyListeners();
+  }
+
+  void clear({bool notify = true}) {
+    _carts = [];
+    _currentCart = null;
+    _storeId = null;
+    _branchId = null;
+    _lastError = null;
+    if (notify) notifyListeners();
   }
 }

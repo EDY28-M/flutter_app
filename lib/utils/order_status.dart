@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/app_colors.dart';
 
 /// Single source of truth for how the 13 backend order statuses
 /// (`order_status_type`) are labeled, colored, iconified, and mapped onto
@@ -101,10 +100,10 @@ int? statusStep(String status) {
 /// terminal failure, orange for a retryable failed delivery, and the brand
 /// primary color for anything still in progress.
 Color statusColor(String status) {
-  if (isTerminalSuccess(status)) return AppColors.accentGreen;
-  if (isTerminalFailure(status)) return Colors.red;
-  if (isRetryableFailure(status)) return Colors.orange;
-  return AppColors.primary;
+  if (isTerminalSuccess(status)) return const Color(0xFF7EE3A0);
+  if (isTerminalFailure(status)) return const Color(0xFFFFB4A6);
+  if (isRetryableFailure(status)) return const Color(0xFFFFC27A);
+  return const Color(0xFFFFD700);
 }
 
 /// Semantic icon matching [statusColor].
@@ -113,4 +112,34 @@ IconData statusIcon(String status) {
   if (isTerminalFailure(status)) return Icons.cancel;
   if (isRetryableFailure(status)) return Icons.warning_rounded;
   return Icons.schedule;
+}
+
+/// Labels of the five-step tracker shown to the customer.
+const List<String> trackingLabels = [
+  'Recibido',
+  'Confirmado',
+  'Preparando',
+  'En camino',
+  'Entregado',
+];
+
+/// Maps a status onto the five-step tracker (0-4). Terminal failures map
+/// to 0; callers check [isTerminalFailure] first and show a banner.
+int trackingStep(String status) {
+  switch (status) {
+    case 'accepted_by_store':
+      return 1;
+    case 'preparing':
+    case 'ready_for_pickup':
+    case 'rider_assigned':
+      return 2;
+    case 'picked_up':
+    case 'on_the_way':
+    case 'failed_delivery':
+      return 3;
+    case 'delivered':
+      return 4;
+    default:
+      return 0;
+  }
 }

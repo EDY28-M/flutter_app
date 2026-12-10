@@ -44,6 +44,7 @@ class OrdersProvider extends ChangeNotifier {
   int _generation = 0;
 
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _riderLocationSub;
   StreamSubscription<void>? _reconnectSub;
 
   List<Map<String, dynamic>> get active => _active;
@@ -114,12 +115,43 @@ class OrdersProvider extends ChangeNotifier {
     if (notify) _safeNotify();
   }
 
+  /// Applies an incoming `rider_location_updated` socket payload to the
+  /// matching active order in-place without triggering an HTTP reload.
+  @visibleForTesting
+  void applyRiderLocationUpdate(Map<String, dynamic> event) {
+    final orderId = event['order_id']?.toString();
+    if (orderId == null || orderId.isEmpty) return;
+
+    final index = _active.indexWhere(
+      (order) => order['id']?.toString() == orderId,
+    );
+    if (index == -1) return;
+
+    final updatedOrder = Map<String, dynamic>.from(_active[index]);
+    updatedOrder['rider_location'] = {
+      'lat': event['lat'],
+      'lng': event['lng'],
+      'heading': event['heading'],
+      'speed_kph': event['speed_kph'],
+      'accuracy_meters': event['accuracy_meters'],
+      'recorded_at': event['recorded_at'],
+    };
+
+    final nextActive = List<Map<String, dynamic>>.from(_active);
+    nextActive[index] = updatedOrder;
+    _active = nextActive;
+    _safeNotify();
+  }
+
   void _subscribeToSocket() {
     _socketSubscribed = true;
     // Sockets aren't replayed while disconnected, so any status change or a
     // reconnect after being offline must trigger a fresh REST reload.
     _orderStatusSub = SocketService.instance.orderStatusChanges.listen(
       (_) => load(silent: true),
+    );
+    _riderLocationSub = SocketService.instance.riderLocationUpdates.listen(
+      applyRiderLocationUpdate,
     );
     _reconnectSub = SocketService.instance.onReconnected.listen(
       (_) => load(silent: true),
@@ -134,6 +166,7 @@ class OrdersProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _orderStatusSub?.cancel();
+    _riderLocationSub?.cancel();
     _reconnectSub?.cancel();
     super.dispose();
   }
