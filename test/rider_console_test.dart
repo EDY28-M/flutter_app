@@ -11,6 +11,8 @@ import 'package:flutter_application/providers/rider_session_provider.dart';
 import 'package:flutter_application/screens/rider/rider_home_screen.dart';
 import 'package:flutter_application/screens/rider/rider_history_screen.dart';
 import 'package:flutter_application/widgets/rider/slide_to_confirm.dart';
+import 'package:flutter_application/widgets/rider/rider_search_motion.dart';
+import 'package:flutter_application/services/rider_location_tracker.dart';
 
 class _FakeDispatch extends RiderDispatchProvider {
   _FakeDispatch({
@@ -231,7 +233,7 @@ void main() {
       );
       expect(find.text('Efectivo S/ 42.50'), findsOneWidget);
       expect(find.text('Aceptar pedido'), findsOneWidget);
-      expect(find.text('Buscando pedidos…'), findsNothing);
+      expect(find.byType(RiderSearchMotion), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -243,9 +245,131 @@ void main() {
         _FakeDispatch(fakeProfile: _profile(online: true)),
       );
 
-      expect(find.text('Buscando pedidos cerca de ti'), findsOneWidget);
-      expect(find.text('Buscando pedidos…'), findsOneWidget);
+      expect(find.text('En línea'), findsOneWidget);
+      expect(find.text('Buscando\npedidos...'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rider-search-handle')), findsOneWidget);
+      expect(find.byType(RiderSearchMotion), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rider-search-scanner')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('rider-search-rail')), findsOneWidget);
+      expect(find.text('3 entregas hoy'), findsOneWidget);
+      expect(find.text('4.8'), findsOneWidget);
+      expect(find.text('GPS en pausa'), findsOneWidget);
+      final dispatch = tester
+          .element(find.byType(RiderSearchMotion))
+          .read<RiderDispatchProvider>();
+      dispatch.tracker.state.value = RiderGpsState.live;
+      await tester.pump();
+      expect(find.text('GPS activo'), findsOneWidget);
+      dispatch.tracker.state.value = RiderGpsState.denied;
+      await tester.pump();
+      expect(find.text('Permitir GPS'), findsOneWidget);
       expect(find.text('PEDIDOS DISPONIBLES'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('search panel matches the two-line mobile composition', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final dispatch = _FakeDispatch(fakeProfile: _profile(online: true));
+      await _pumpHome(tester, dispatch);
+
+      final title = tester.getRect(find.text('Buscando\npedidos...'));
+      final handle = tester.getRect(
+        find.byKey(const ValueKey('rider-search-handle')),
+      );
+      final scanner = tester.getRect(
+        find.byKey(const ValueKey('rider-search-scanner')),
+      );
+      final rail = tester.getRect(
+        find.byKey(const ValueKey('rider-search-rail')),
+      );
+      final gps = tester.getRect(find.text('GPS en pausa'));
+      final exit = tester.getRect(find.text('Salir'));
+      expect(title.height, greaterThan(49));
+      expect(handle.center.dx, closeTo(180, 1));
+      expect(handle.bottom, lessThan(title.top));
+      expect(scanner.left, greaterThanOrEqualTo(title.right));
+      expect(scanner.center.dy, lessThan(rail.top));
+      expect(rail.top, greaterThan(title.bottom));
+      expect(gps.right, closeTo(340, 2));
+      expect(exit.top, greaterThan(rail.bottom));
+      expect(exit.bottom, lessThan(780));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('search animation pauses when hidden or motion is reduced', (
+      tester,
+    ) async {
+      Future<void> render({
+        required bool ticker,
+        required bool reduce,
+        bool active = true,
+      }) => tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.rider(),
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduce),
+              child: TickerMode(
+                enabled: ticker,
+                child: Center(
+                  child: SizedBox(
+                    width: 280,
+                    child: RiderSearchMotion(active: active),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await render(ticker: true, reduce: false);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.hasRunningAnimations, isTrue);
+      final shimmer = find.byKey(const ValueKey('rider-thinking-shimmer'));
+      expect(shimmer, findsOneWidget);
+      final first = tester.widget<ShaderMask>(shimmer).shaderCallback;
+      final bounds = tester.getRect(shimmer);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        tester.widget<ShaderMask>(shimmer).shaderCallback,
+        isNot(same(first)),
+      );
+      expect(tester.getRect(shimmer), bounds);
+      await render(ticker: false, reduce: false);
+      await tester.pumpAndSettle();
+      expect(tester.hasRunningAnimations, isFalse);
+      await render(ticker: true, reduce: true);
+      await tester.pumpAndSettle();
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(shimmer, findsNothing);
+      expect(find.text('Buscando\npedidos...'), findsOneWidget);
+      await render(ticker: true, reduce: false, active: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Búsqueda\nen pausa'), findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('waiting panel preserves map space and disconnect action', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final dispatch = _FakeDispatch(fakeProfile: _profile(online: true));
+      await _pumpHome(tester, dispatch, textScale: 1.4);
+      expect(tester.getTopLeft(find.text('En línea')).dy, greaterThan(200));
+      expect(find.byType(DraggableScrollableSheet), findsNothing);
+      await tester.tap(find.text('Salir'));
+      await tester.pump();
+      expect(dispatch.shiftRequests, [false]);
       expect(tester.takeException(), isNull);
     });
 
@@ -324,6 +448,65 @@ void main() {
     expect(find.text('7/12'), findsOneWidget);
     expect(find.text('9/12'), findsOneWidget);
     expect(find.text('8/12'), findsNothing);
+    await tester.tap(find.text('7/12'));
+    await tester.pump();
+    expect(find.text('S/ 14.00'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('history filters loaded trips and opens real trip details', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    RiderTrip trip(String id, String name, double amount, DateTime day) =>
+        RiderTrip(
+          id: id,
+          code: 'FG-$id',
+          status: 'delivered',
+          storeName: name,
+          earnings: amount,
+          finishedAt: day,
+          dropArea: 'Tingo María',
+        );
+    final dispatch = _FakeDispatch(
+      fakeHistory: [
+        trip('today', 'Pizza Norte', 5, now),
+        trip(
+          'older',
+          'Tienda anterior',
+          10,
+          now.subtract(const Duration(days: 15)),
+        ),
+        trip(
+          'oldest',
+          'Tienda antigua',
+          20,
+          now.subtract(const Duration(days: 45)),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RiderDispatchProvider>.value(
+        value: dispatch,
+        child: MaterialApp(
+          theme: AppTheme.rider(),
+          home: const RiderHistoryScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('S/ 35.00'), findsOneWidget);
+    await tester.tap(find.text('30 días'));
+    await tester.pump();
+    expect(find.text('S/ 15.00'), findsOneWidget);
+    await tester.tap(find.text('7 días'));
+    await tester.pump();
+    expect(find.text('1 viaje'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Pizza Norte'), 150);
+    await tester.tap(find.text('Pizza Norte'));
+    await tester.pumpAndSettle();
+    expect(find.text('FG-today'), findsOneWidget);
+    expect(find.text('Entrega completada'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

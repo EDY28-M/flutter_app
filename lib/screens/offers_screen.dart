@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../core/app_theme.dart';
 import '../core/fastgo_colors.dart';
 import '../core/fastgo_type.dart';
 import '../core/product_pricing.dart';
@@ -12,7 +12,7 @@ import '../widgets/fastgo_ui.dart';
 import '../widgets/product_detail_sheet.dart';
 
 /// "Ofertas de hoy": category tabs, the biggest discount as a featured
-/// card and the rest in a two-column grid.
+/// card and the remaining offers in photographic rows.
 class OffersScreen extends StatefulWidget {
   final bool? showBackButton;
 
@@ -108,15 +108,13 @@ class _OffersScreenState extends State<OffersScreen> {
   Widget build(BuildContext context) {
     final colors = FastGoColors.of(context);
     final padding = FastGoUi.pagePadding(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final cardMainAxisExtent = 296.0 * textScale.clamp(1.0, 1.35);
     final filter = _filters[_selected];
     final visible = _visibleOffers;
     final featured = _featuredOffer;
     final rest = _restOffers;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -148,9 +146,19 @@ class _OffersScreenState extends State<OffersScreen> {
                     padding.right,
                     14,
                   ),
-                  child: FastGoPageTitle(
-                    _directoryMode ? 'Ofertas de prueba' : 'Ofertas de hoy',
-                    highlight: _directoryMode ? 'prueba' : 'hoy',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FastGoPageTitle(
+                        _directoryMode ? 'Ofertas de prueba' : 'Ofertas de hoy',
+                        size: 28,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Tus favoritos, por menos.',
+                        style: FastGoType.text(14, color: colors.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -191,7 +199,7 @@ class _OffersScreenState extends State<OffersScreen> {
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: FastGoEmptyState(
-                    icon: Icons.error_outline,
+                    icon: LucideIcons.circleAlert,
                     title: 'No cargaron las ofertas',
                     message: 'Revisa tu conexión e inténtalo otra vez.',
                     onRetry: _load,
@@ -201,7 +209,7 @@ class _OffersScreenState extends State<OffersScreen> {
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: FastGoEmptyState(
-                    icon: Icons.local_offer_outlined,
+                    icon: LucideIcons.tag,
                     title: 'Hoy no hay ofertas aquí',
                     message:
                         'Vuelve más tarde: las tiendas publican descuentos cada día.',
@@ -230,17 +238,9 @@ class _OffersScreenState extends State<OffersScreen> {
                     padding.right,
                     132,
                   ),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      mainAxisExtent: cardMainAxisExtent,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, i) => _OfferCard(offer: rest[i]),
-                      childCount: rest.length,
-                    ),
+                  sliver: SliverList.builder(
+                    itemCount: rest.length,
+                    itemBuilder: (context, i) => _OfferCard(offer: rest[i]),
                   ),
                 ),
               ],
@@ -275,32 +275,19 @@ class _FeaturedOffer extends StatelessWidget {
     final savings = pricing.savings;
     final image = offer['image_url'] as String?;
 
-    const espresso = Color(0xFF221610);
-    const espressoMid = Color(0xFF341D13);
-    const terracottaDeep = Color(0xFF5A2410);
-    const gold = Color(0xFFFFD735);
-    const warmWhite = Color(0xFFFFFCF9);
-    const warmSand = Color(0xFFD6C3B5);
-    const mutedSand = Color(0xFFA99182);
+    const espresso = Color(0xFFF3D7BC);
+    const gold = Color(0xFFC23A0B);
+    const warmWhite = Color(0xFF241B17);
+    const warmSand = Color(0xFF655A54);
+    const mutedSand = Color(0xFF655A54);
 
     return FastGoPressable(
       semanticLabel: 'Ver $name',
       onTap: () => ProductDetailSheet.show(context, offer),
-      child: PhysicalShape(
-        clipper: const FastGoCornerCut(20),
-        clipBehavior: Clip.antiAlias,
-        color: espresso,
-        elevation: 8,
-        shadowColor: const Color(0x3D221610),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              stops: [0.0, 0.58, 1.0],
-              colors: [espresso, espressoMid, terracottaDeep],
-            ),
-          ),
+          decoration: const BoxDecoration(color: espresso),
           child: Stack(
             children: [
               Positioned(
@@ -312,7 +299,7 @@ class _FeaturedOffer extends StatelessWidget {
                     height: 170,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFFD3420C).withValues(alpha: 0.22),
+                      color: const Color(0xFFD3420C).withValues(alpha: 0.08),
                     ),
                   ),
                 ),
@@ -472,7 +459,7 @@ class _FeaturedOffer extends StatelessWidget {
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
-                                  Icons.arrow_forward_rounded,
+                                  LucideIcons.arrowRight,
                                   size: 16,
                                   color: espresso,
                                 ),
@@ -544,90 +531,80 @@ class _OfferCardState extends State<_OfferCard> {
     final percent = pricing.discountPercent;
 
     return Container(
-      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: colors.lineStrong),
+        border: Border(bottom: BorderSide(color: colors.line)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Image absorbs the card's spare height instead of an empty gap.
-          Expanded(
-            child: FastGoPressable(
-              semanticLabel: 'Ver $name',
-              onTap: () => ProductDetailSheet.show(context, o),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        FastGoImage(
-                          url: o['image_url'] as String?,
-                          width: double.infinity,
-                          height: double.infinity,
-                          borderRadius: BorderRadius.zero,
-                          semanticLabel: name,
-                        ),
-                        if (percent > 0)
-                          Positioned(
-                            top: 10,
-                            left: 10,
-                            child: DiscountBadge(percent: percent),
-                          ),
-                      ],
-                    ),
+          FastGoPressable(
+            onTap: () => ProductDetailSheet.show(context, o),
+            child: Stack(
+              children: [
+                FastGoImage(
+                  url: o['image_url'] as String?,
+                  width: 106,
+                  height: 106,
+                  borderRadius: BorderRadius.circular(12),
+                  semanticLabel: name,
+                ),
+                if (percent > 0)
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: DiscountBadge(percent: percent),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (store != null && store.isNotEmpty)
-                          Text(
-                            store,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: FastGoType.text(
-                              12,
-                              weight: FontWeight.w500,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                        const SizedBox(height: 2),
-                        Text(
-                          name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: FastGoType.text(
-                            14,
-                            weight: FontWeight.w600,
-                            color: colors.text,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        FastGoPrice(
-                          current: pricing.effectivePrice,
-                          previous: pricing.hasOffer ? pricing.basePrice : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: FastGoOutlineButton(
-              label: 'Agregar',
-              expand: true,
-              loading: _isAdding,
-              onPressed: _addToCart,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FastGoPressable(
+                  onTap: () => ProductDetailSheet.show(context, o),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (store != null && store.isNotEmpty)
+                        Text(
+                          store,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: FastGoType.text(
+                            12,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      const SizedBox(height: 3),
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: FastGoType.shopDisplay(
+                          16,
+                          weight: FontWeight.w600,
+                          color: colors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FastGoPrice(
+                        current: pricing.effectivePrice,
+                        previous: pricing.hasOffer ? pricing.basePrice : null,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FastGoOutlineButton(
+                  label: 'Agregar',
+                  loading: _isAdding,
+                  onPressed: _addToCart,
+                ),
+              ],
             ),
           ),
         ],

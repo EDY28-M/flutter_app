@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/app_theme.dart';
 import '../core/fastgo_colors.dart';
@@ -179,6 +180,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     ].map((v) => v.trim()).where((v) => v.isNotEmpty).join(', ');
 
     return Scaffold(
+      backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
         child: Form(
@@ -249,7 +251,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
               ),
               const SizedBox(height: 22),
               OutlinedButton.icon(
-                icon: const Icon(Icons.location_on_outlined),
+                icon: const Icon(LucideIcons.mapPin),
                 label: Text(
                   _location == null
                       ? 'Elegir ubicación en el mapa'

@@ -188,49 +188,36 @@ class _ProductDetailSheetState extends State<ProductDetailSheet>
                             ),
                             const SizedBox(height: 6),
                           ],
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                          Text(
+                            name,
+                            style: FastGoType.shopDisplay(
+                              26,
+                              color: colors.text,
+                              height: 1.15,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  name,
-                                  style: FastGoType.shopDisplay(
-                                    28,
-                                    color: colors.text,
-                                    height: 1.02,
-                                  ),
+                              Text(
+                                FastGoUi.money(_unitPrice),
+                                style: FastGoType.shopDisplay(
+                                  24,
+                                  color: colors.accentText,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (offer != null)
-                                    Text(
-                                      FastGoUi.money(_basePrice),
-                                      style: FastGoType.text(
-                                        13,
-                                        tabular: true,
-                                        color: FastGoColors.of(
-                                          context,
-                                        ).textSecondary,
-                                        decoration: TextDecoration.lineThrough,
-                                        decorationColor: FastGoColors.of(
-                                          context,
-                                        ).textSecondary,
-                                      ),
-                                    ),
-                                  Text(
-                                    FastGoUi.money(_unitPrice),
-                                    style: FastGoType.shopDisplay(
-                                      24,
-                                      color: colors.accentText,
-                                      height: 1.1,
-                                      tracking: -0.02,
-                                    ),
+                              if (offer != null)
+                                Text(
+                                  FastGoUi.money(_basePrice),
+                                  style: FastGoType.text(
+                                    14,
+                                    color: colors.textSecondary,
+                                    decoration: TextDecoration.lineThrough,
+                                    tabular: true,
                                   ),
-                                ],
-                              ),
+                                ),
                             ],
                           ),
                           if (description != null &&
@@ -504,10 +491,8 @@ class _SheetActions extends StatelessWidget {
     final colors = FastGoColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: colors.background,
-        border: Border(
-          top: BorderSide(color: FastGoColors.of(context).lineStrong),
-        ),
+        color: colors.surfaceRaised,
+        border: Border(top: BorderSide(color: colors.line)),
       ),
       padding: EdgeInsets.fromLTRB(
         16,

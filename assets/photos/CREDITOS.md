@@ -42,3 +42,7 @@ Every photo was cropped and graded with the same script (`tool/photos/grade.py`)
 | `boutique_*` | Ropa colgada en una boutique | [Tyler Davis](https://unsplash.com/@tymotion) | https://unsplash.com/photos/O8lxsc1RwCQ |
 | `ferreteria_*` | Herramientas colgadas en pared de taller | [Jakub Żerdzicki](https://unsplash.com/@jakubzerdzicki) | https://unsplash.com/photos/VrF2AnqWZlo |
 | `tecnologia_*` | Celulares exhibidos en una tienda | [appshunter.io](https://unsplash.com/@appshunter) | https://unsplash.com/photos/X0WPyJzlMpk |
+
+## Category reference pictograms
+
+The four \`category_reference_*.webp\` assets are small crops of the customer-provided design reference (69 × 69 px), used solely as category illustrations. They are not product or store photographs. Replace with the original higher-resolution artwork when available.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/fastgo_colors.dart';
 import 'fastgo_ui.dart';
 import '../core/fastgo_type.dart';
@@ -48,26 +49,26 @@ class BottomNavBar extends StatelessWidget {
     _TabSpec(
       item: NavItem.home,
       label: 'Inicio',
-      icon: Icons.home_outlined,
-      iconSelected: Icons.home_rounded,
+      icon: LucideIcons.house,
+      iconSelected: LucideIcons.house,
     ),
     _TabSpec(
       item: NavItem.offers,
       label: 'Ofertas',
-      icon: Icons.local_offer_outlined,
-      iconSelected: Icons.local_offer_rounded,
+      icon: LucideIcons.tag,
+      iconSelected: LucideIcons.tag,
     ),
     _TabSpec(
       item: NavItem.orders,
       label: 'Pedidos',
-      icon: Icons.receipt_long_outlined,
-      iconSelected: Icons.receipt_long_rounded,
+      icon: LucideIcons.receiptText,
+      iconSelected: LucideIcons.receiptText,
     ),
     _TabSpec(
       item: NavItem.profile,
       label: 'Cuenta',
-      icon: Icons.person_outline,
-      iconSelected: Icons.person_rounded,
+      icon: LucideIcons.userRound,
+      iconSelected: LucideIcons.userRound,
     ),
   ];
 
@@ -80,14 +81,14 @@ class BottomNavBar extends StatelessWidget {
       child: Padding(
         // Reserve the extra 10px on the right inside the Stack bounds so the
         // satellite cart button stays fully hit-testable without visual shift.
-        padding: const EdgeInsets.fromLTRB(14, 2, 4, 0),
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
             Container(
-              height: 70,
-              margin: const EdgeInsets.only(right: 10),
-              padding: const EdgeInsets.fromLTRB(10, 0, 58, 0),
+              height: 64,
+              margin: EdgeInsets.zero,
+              padding: const EdgeInsets.fromLTRB(8, 0, 57, 0),
               decoration: BoxDecoration(
                 color: colors.navIsland,
                 borderRadius: BorderRadius.circular(26),
@@ -99,8 +100,8 @@ class BottomNavBar extends StatelessWidget {
                           ? .45
                           : .07,
                     ),
-                    blurRadius: 24,
-                    offset: const Offset(0, 14),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),
@@ -116,8 +117,8 @@ class BottomNavBar extends StatelessWidget {
               ),
             ),
             Positioned(
-              top: 5, // (70 - 60) / 2 — centers it on the island's height
-              right: 0,
+              top: 7,
+              right: 7,
               child: _CartSatellite(
                 count: cartCount,
                 total: cartTotal,
@@ -162,7 +163,7 @@ class _IslandTab extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
               decoration: BoxDecoration(
                 color: selected
                     ? (dark
@@ -177,14 +178,16 @@ class _IslandTab extends StatelessWidget {
                 children: [
                   Icon(
                     selected ? tab.iconSelected : tab.icon,
-                    size: 26,
+                    size: 21,
                     color: fg,
                   ),
                   const SizedBox(height: 3),
                   Text(
                     tab.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: FastGoType.text(
-                      10.5,
+                      FastGoType.shopNavSize,
                       weight: selected ? FontWeight.w600 : FontWeight.w500,
                       color: fg,
                     ),
@@ -231,14 +234,14 @@ class _CartSatellite extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
-        width: 60,
-        height: 60,
+        width: 50,
+        height: 50,
         decoration: BoxDecoration(
           color: fillColor,
           shape: BoxShape.circle,
           border: active
               ? Border.all(color: colors.accentText, width: 2)
-              : Border.all(color: colors.background, width: 3),
+              : Border.all(color: colors.navIsland, width: 1),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(
@@ -256,9 +259,7 @@ class _CartSatellite extends StatelessWidget {
           alignment: Alignment.center,
           children: [
             Icon(
-              hasItems
-                  ? Icons.shopping_bag_rounded
-                  : Icons.shopping_bag_outlined,
+              hasItems ? LucideIcons.shoppingBag : LucideIcons.shoppingBag,
               color: colors.onAccent,
               size: 23,
             ),

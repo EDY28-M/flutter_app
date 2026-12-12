@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_theme.dart';
@@ -231,6 +232,7 @@ class _StoreCatalogScreenState extends State<StoreCatalogScreen> {
         : 1 + _categories.indexWhere((c) => '${c['id']}' == _categoryId);
 
     return Scaffold(
+      backgroundColor: FastGoColors.of(context).surface,
       body: RefreshIndicator(
         onRefresh: _refresh,
         color: FastGoColors.of(context).accent,
@@ -284,7 +286,7 @@ class _StoreCatalogScreenState extends State<StoreCatalogScreen> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: FastGoEmptyState(
-                  icon: Icons.error_outline,
+                  icon: LucideIcons.circleAlert,
                   title: 'No cargó el menú',
                   message: 'Revisa tu conexión e inténtalo otra vez.',
                   onRetry: () => _loadItems(force: true),
@@ -294,7 +296,7 @@ class _StoreCatalogScreenState extends State<StoreCatalogScreen> {
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: FastGoEmptyState(
-                  icon: Icons.inventory_2_outlined,
+                  icon: LucideIcons.package,
                   title: 'Nada por aquí todavía',
                   message: 'Esta sección no tiene productos disponibles ahora.',
                 ),
@@ -379,16 +381,12 @@ class _StoreHeader extends StatelessWidget {
     final rating = store?['avg_rating'] is num
         ? (store!['avg_rating'] as num).toDouble()
         : null;
-    final prep = (store?['prep_time_min'] as num?)?.toInt();
-    final deliveryTime =
-        _string('delivery_time') ??
-        (prep != null && prep > 0 ? '$prep–${prep + 10}' : null);
+    final deliveryTime = _string('delivery_time');
     final hasFreeDelivery =
         store?['free_delivery'] == true ||
-        (store?['delivery_fee'] is num &&
-            (store!['delivery_fee'] as num) == 0);
+        (store?['delivery_fee'] is num && (store!['delivery_fee'] as num) == 0);
     final isOpen = store?['is_open'];
-    final coverHeight = 190 + top;
+    final coverHeight = 174 + top;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -488,7 +486,7 @@ class _StoreHeader extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: colors.accent,
+                      color: colors.background,
                       borderRadius: BorderRadius.circular(AppRadius.lg),
                       border: Border.all(color: colors.surface, width: 3),
                     ),
@@ -504,7 +502,7 @@ class _StoreHeader extends StatelessWidget {
                             FastGoUi.initials(name),
                             style: FastGoType.shopDisplay(
                               22,
-                              color: colors.onAccent,
+                              color: colors.accentText,
                             ),
                           ),
                   ),
@@ -637,9 +635,7 @@ class _MenuRow extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: FastGoColors.of(context).lineStrong),
-          ),
+          border: Border(bottom: BorderSide(color: colors.line)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -689,61 +685,23 @@ class _MenuRow extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.end,
-                          children: [
-                            Text(
-                              FastGoUi.money(pricing.effectivePrice),
-                              style: FastGoType.text(
-                                16,
-                                weight: FontWeight.w700,
-                                tabular: true,
-                                color: hasOffer
-                                    ? colors.accentText
-                                    : colors.text,
-                              ),
-                            ),
-                            if (hasOffer)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 1),
-                                child: Text(
-                                  FastGoUi.money(pricing.basePrice),
-                                  style: FastGoType.text(
-                                    12,
-                                    tabular: true,
-                                    color: FastGoColors.of(
-                                      context,
-                                    ).textSecondary,
-                                    decoration: TextDecoration.lineThrough,
-                                    decorationColor: FastGoColors.of(
-                                      context,
-                                    ).textSecondary,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      canAdd
-                          ? FastGoOutlineButton(
-                              label: 'Agregar',
-                              loading: adding,
-                              onPressed: onAdd,
-                            )
-                          : Text(
-                              'No disponible',
-                              style: FastGoType.text(
-                                13,
-                                color: colors.textTertiary,
-                              ),
-                            ),
-                    ],
+                  FastGoPrice(
+                    current: pricing.effectivePrice,
+                    previous: hasOffer ? pricing.basePrice : null,
+                    size: 17,
                   ),
+                  const SizedBox(height: 9),
+                  if (canAdd)
+                    FastGoOutlineButton(
+                      label: 'Agregar',
+                      loading: adding,
+                      onPressed: onAdd,
+                    )
+                  else
+                    Text(
+                      'No disponible',
+                      style: FastGoType.text(13, color: colors.textTertiary),
+                    ),
                 ],
               ),
             ),
@@ -751,8 +709,8 @@ class _MenuRow extends StatelessWidget {
             if (hasPhoto)
               FastGoImage(
                 url: imageUrl,
-                width: 96,
-                height: 96,
+                width: 108,
+                height: 108,
                 borderRadius: BorderRadius.circular(16),
                 fallbackAsset: FastGoUi.categoryCover(name),
                 semanticLabel: name,
@@ -825,7 +783,7 @@ class _BranchSelector extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.store_mall_directory_rounded, size: 16, color: colors.accentText),
+              Icon(LucideIcons.store, size: 16, color: colors.accentText),
               const SizedBox(width: 6),
               Text(
                 'Sucursales (${branches.length})',
@@ -848,7 +806,8 @@ class _BranchSelector extends StatelessWidget {
                     builder: (context) {
                       final branch = branches[i];
                       final id = '${branch['id']}';
-                      final name = (branch['name'] as String?)?.trim() ?? 'Sucursal';
+                      final name =
+                          (branch['name'] as String?)?.trim() ?? 'Sucursal';
                       final active = id == selectedId;
                       return FastGoPressable(
                         semanticLabel: 'Sucursal $name',
@@ -870,9 +829,11 @@ class _BranchSelector extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.location_on_rounded,
+                                LucideIcons.mapPin,
                                 size: 15,
-                                color: active ? colors.onAccent : colors.accentText,
+                                color: active
+                                    ? colors.onAccent
+                                    : colors.accentText,
                               ),
                               const SizedBox(width: 5),
                               Text(
@@ -900,10 +861,7 @@ class _BranchSelector extends StatelessWidget {
               addressLine,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: FastGoType.text(
-                12,
-                color: colors.textSecondary,
-              ),
+              style: FastGoType.text(12, color: colors.textSecondary),
             ),
           ],
         ],

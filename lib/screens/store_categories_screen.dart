@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/fastgo_colors.dart';
 import '../core/fastgo_type.dart';
@@ -71,7 +72,7 @@ class StoreCategoriesScreen extends StatelessWidget {
                     ColoredBox(
                       color: colors.surfaceRaised,
                       child: Icon(
-                        Icons.storefront_outlined,
+                        LucideIcons.store,
                         size: 64,
                         color: colors.accent,
                       ),

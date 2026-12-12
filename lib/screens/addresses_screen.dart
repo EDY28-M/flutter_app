@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../core/app_theme.dart';
 import '../core/fastgo_colors.dart';
 import '../core/fastgo_type.dart';
 import '../services/address_service.dart';
@@ -143,7 +143,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
       content = const FastGoLoading();
     } else if (_failed && _addresses.isEmpty) {
       content = FastGoEmptyState(
-        icon: Icons.error_outline,
+        icon: LucideIcons.circleAlert,
         title: 'No cargaron tus direcciones',
         message: 'Revisa tu conexión e inténtalo otra vez.',
         onRetry: _load,
@@ -180,6 +180,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
     }
 
     return Scaffold(
+      backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -202,7 +203,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const FastGoPageTitle('Direcciones', size: 30),
+                  const FastGoPageTitle('Tus direcciones', size: 28),
                   const SizedBox(height: 6),
                   Text(
                     'Elige dónde quieres recibir tu pedido.',
@@ -281,8 +282,10 @@ class _AddressCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 16, 12, 6),
         decoration: BoxDecoration(
-          color: FastGoColors.of(context).surface,
-          borderRadius: BorderRadius.circular(AppRadius.md),
+          color: isDefault
+              ? colors.accent.withValues(alpha: .055)
+              : colors.surface,
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isDefault
                 ? colors.accent.withValues(alpha: .4)
@@ -305,10 +308,10 @@ class _AddressCard extends StatelessWidget {
                   ),
                   child: Icon(
                     label?.toLowerCase() == 'casa'
-                        ? Icons.home_outlined
+                        ? LucideIcons.house
                         : label?.toLowerCase() == 'trabajo'
-                        ? Icons.work_outline
-                        : Icons.location_on_outlined,
+                        ? LucideIcons.briefcaseBusiness
+                        : LucideIcons.mapPin,
                     color: colors.accentText,
                   ),
                 ),
@@ -354,7 +357,7 @@ class _AddressCard extends StatelessWidget {
                 IconButton(
                   tooltip: 'Editar dirección',
                   onPressed: busy ? null : onEdit,
-                  icon: Icon(Icons.edit_outlined, color: colors.textSecondary),
+                  icon: Icon(LucideIcons.pencil, color: colors.textSecondary),
                 ),
               ],
             ),

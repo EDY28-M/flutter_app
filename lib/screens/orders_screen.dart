@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:lottie/lottie.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:ticketcher/ticketcher.dart';
 
@@ -167,9 +168,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Widget _buildOrders(BuildContext context) {
     final padding = FastGoUi.pagePadding(context);
+    final colors = FastGoColors.of(context);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -192,7 +194,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               const SizedBox(height: 20),
             Padding(
               padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 14),
-              child: const FastGoPageTitle('Pedidos'),
+              child: const FastGoPageTitle('Pedidos', size: 28),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 4),
@@ -881,21 +883,92 @@ class _ActiveOrderCardState extends State<_ActiveOrderCard> {
         GeoService.point(o['rider_location']) != null;
   }
 
-  String _stepMessage({
-    required String status,
-    required int step,
-    required String? riderName,
-  }) {
-    final firstName = riderName?.split(' ').first;
-    if (status == 'on_the_way' || status == 'picked_up') {
-      return firstName != null
-          ? '$firstName va en camino hacia tu casa'
-          : 'Tu pedido va en camino hacia tu casa';
+  // Copy is tied to backend statuses, not the animation's visual progress.
+  ({String label, String title, String description}) _editorialState(
+    String status,
+    String storeName,
+    String? riderName,
+  ) {
+    switch (status) {
+      case 'created':
+      case 'pending_store_acceptance':
+        return (
+          label: 'Pedido recibido',
+          title: 'Esperando confirmación',
+          description: 'Te avisaremos cuando $storeName confirme tu pedido.',
+        );
+      case 'accepted_by_store':
+        return (
+          label: 'Pedido confirmado',
+          title: 'Tu pedido está en marcha.',
+          description: '$storeName confirmó tu pedido.',
+        );
+      case 'preparing':
+        return (
+          label: 'En preparación',
+          title: 'Preparando tu pedido',
+          description: 'La tienda está preparando tus productos.',
+        );
+      case 'ready_for_pickup':
+        return (
+          label: 'Listo para recoger',
+          title: 'Tu pedido ya está listo.',
+          description: 'La tienda espera la recogida de tu pedido.',
+        );
+      case 'rider_assigned':
+        return (
+          label: 'Repartidor asignado',
+          title: 'Tu repartidor va a la tienda.',
+          description: riderName == null
+              ? 'Se ha asignado un repartidor a tu pedido.'
+              : '$riderName está asignado a tu entrega.',
+        );
+      case 'picked_up':
+      case 'on_the_way':
+        return (
+          label: 'En camino',
+          title: 'Tu pedido va en camino.',
+          description: riderName == null
+              ? 'Tu repartidor lleva el pedido hacia tu dirección.'
+              : '${riderName.split(' ').first} lleva tu pedido hacia tu dirección.',
+        );
+      case 'failed_delivery':
+        return (
+          label: 'Entrega fallida',
+          title: 'Hubo un problema con la entrega.',
+          description:
+              'Consulta el seguimiento para conocer el estado de tu pedido.',
+        );
+      case 'delivered':
+        return (
+          label: 'Entregado',
+          title: '¡Pedido entregado!',
+          description: 'Consulta el resumen de tu compra.',
+        );
+      case 'cancelled':
+      case 'rejected_by_store':
+      case 'returned_to_store':
+        return (
+          label: 'Pedido finalizado',
+          title: statusLabel(status),
+          description: 'Consulta los detalles de tu pedido.',
+        );
+      default:
+        return (
+          label: 'Tu pedido',
+          title: status.isEmpty ? 'Estado no disponible' : statusLabel(status),
+          description: 'Consulta los detalles para ver las novedades.',
+        );
     }
-    if (status == 'rider_assigned' && firstName != null) {
-      return '$firstName va camino a la tienda';
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActiveOrderCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order['id'] != widget.order['id'] ||
+        oldWidget.order['status'] != widget.order['status']) {
+      _liveTelemetry = null;
     }
-    return statusLabel(status);
   }
 
   @override
@@ -905,247 +978,342 @@ class _ActiveOrderCardState extends State<_ActiveOrderCard> {
     final status = order['status'] as String? ?? '';
     final step = trackingStep(status);
     final failed = isTerminalFailure(status);
+    final retryable = isRetryableFailure(status);
     final storeName = _text(order['store_name']) ?? 'Tu pedido';
     final count = _itemCount(order);
-    final total = FastGoUi.money(order['total']);
     final rider = order['rider'] as Map?;
     final riderName = _text(rider?['name']);
     final riderPhoto = _text(rider?['photo_url'] ?? rider?['avatar_url']);
     final riderPlate = _text(rider?['vehicle_plate'] ?? rider?['plate']);
+    final editorial = _editorialState(status, storeName, riderName);
 
     final telemetry = _liveTelemetry;
-    final hasLiveGps = telemetry != null && telemetry.isLiveGps;
+    final mapFirst = const {
+      'rider_assigned',
+      'picked_up',
+      'on_the_way',
+    }.contains(status);
+    final hasLiveGps = mapFirst && telemetry != null && telemetry.isLiveGps;
     final staticEta = (order['eta_minutes'] as num?)?.toInt();
     final displayEta = hasLiveGps ? telemetry.etaMinutes : staticEta;
     final showEta =
         !failed &&
+        !retryable &&
         step < 4 &&
         (hasLiveGps || (displayEta != null && displayEta > 0));
+    final etaLabel = hasLiveGps && displayEta == 0
+        ? (status == 'rider_assigned' ? 'Cerca de la tienda' : 'Llegando')
+        : '$displayEta min';
+    final etaDetail = hasLiveGps && status == 'rider_assigned'
+        ? 'Hasta la tienda'
+        : hasLiveGps
+        ? 'Aprox. ${telemetry.formattedArrivalTime}'
+        : 'Tiempo estimado';
+    final ink = _statusInk(context, status);
 
-    final subtitle = [
-      if (count > 0) count == 1 ? '1 producto' : '$count productos',
-      if (order['total'] != null) total,
-    ].join(' · ');
-
-    final stepMessage = _stepMessage(
-      status: status,
-      step: step,
-      riderName: riderName,
+    Widget editorialHeader({required bool compact}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!compact)
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: ink, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  editorial.label,
+                  style: FastGoType.text(
+                    12,
+                    weight: FontWeight.w600,
+                    color: ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (!compact) const SizedBox(height: 7),
+        Text(
+          editorial.title,
+          style: FastGoType.shopDisplay(
+            compact ? 23 : 26,
+            color: colors.text,
+            height: 1.12,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          editorial.description,
+          style: FastGoType.text(13, color: colors.textSecondary, height: 1.4),
+        ),
+        if (showEta) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                etaLabel,
+                style: FastGoType.shopDisplay(19, color: colors.text),
+              ),
+              Text(
+                etaDetail,
+                style: FastGoType.text(12, color: colors.textSecondary),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
 
     return RepaintBoundary(
       child: FastGoPressable(
         semanticLabel: 'Seguir pedido de $storeName',
         onTap: _openDetail,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: colors.surfaceRaised,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: colors.line),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0D241B17),
-                blurRadius: 12,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_hasCoordinates && !failed)
-                SizedBox(
-                  height: 185,
-                  child: LiveRoutePreview(
-                    order: order,
-                    onTelemetryChanged: (next) {
-                      if (!mounted || _liveTelemetry == next) return;
-                      setState(() => _liveTelemetry = next);
-                    },
-                  ),
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!mapFirst || !_hasCoordinates)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        _StoreTile(order: order, size: 44, radius: 12),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                storeName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: FastGoType.shopDisplay(
-                                  17,
-                                  color: colors.text,
-                                  tracking: -0.02,
+                padding: const EdgeInsets.only(top: 2, bottom: 14),
+                child: editorialHeader(compact: false),
+              ),
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: colors.surfaceRaised,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: colors.line),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x07241B17),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_hasCoordinates && !failed)
+                    SizedBox(
+                      key: const ValueKey('editorial-order-map'),
+                      height: mapFirst ? 210 : 150,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          LiveRoutePreview(
+                            order: order,
+                            showHud: false,
+                            onTelemetryChanged: (next) {
+                              if (!mounted || _liveTelemetry == next) return;
+                              setState(() => _liveTelemetry = next);
+                            },
+                          ),
+                          if (mapFirst)
+                            Positioned(
+                              left: 10,
+                              right: 10,
+                              bottom: 10,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceRaised,
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                              ),
-                              if (subtitle.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: FastGoType.text(
-                                    13,
-                                    tabular: true,
-                                    color: colors.textSecondary,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: hasLiveGps
+                                              ? colors.delivered
+                                              : colors.accentText,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          hasLiveGps
+                                              ? editorial.label
+                                              : 'Esperando señal GPS',
+                                          style: FastGoType.text(
+                                            12,
+                                            weight: FontWeight.w600,
+                                            color: colors.text,
+                                          ),
+                                        ),
+                                      ),
+                                      if (hasLiveGps)
+                                        Text(
+                                          telemetry.formattedDistance,
+                                          style: FastGoType.text(
+                                            11,
+                                            color: colors.textSecondary,
+                                            tabular: true,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        if (showEta) ...[
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (mapFirst && _hasCoordinates) ...[
+                          editorialHeader(compact: true),
+                          const SizedBox(height: 14),
+                        ],
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _StoreTile(order: order, size: 44, radius: 10),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    storeName,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: FastGoType.text(
+                                      16,
+                                      weight: FontWeight.w600,
+                                      color: colors.text,
+                                    ),
+                                  ),
+                                  if (count > 0)
+                                    Text(
+                                      count == 1
+                                          ? '1 producto'
+                                          : '$count productos',
+                                      style: FastGoType.text(
+                                        13,
+                                        color: colors.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (order['total'] != null) ...[
+                              const SizedBox(width: 8),
                               Text(
-                                displayEta == 0
-                                    ? 'Llegando'
-                                    : '$displayEta min',
-                                style: FastGoType.shopDisplay(
-                                  displayEta == 0 ? 18 : 22,
-                                  color: hasLiveGps
-                                      ? colors.delivered
-                                      : colors.accent,
-                                  height: 1.0,
-                                  tracking: -0.03,
+                                FastGoUi.money(order['total']),
+                                style: FastGoType.text(
+                                  15,
+                                  weight: FontWeight.w700,
+                                  color: colors.text,
+                                  tabular: true,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                hasLiveGps
-                                    ? 'aprox. ${telemetry.formattedArrivalTime}'
-                                    : 'estimado',
-                                style: FastGoType.text(
-                                  11,
-                                  tabular: true,
-                                  color: colors.textSecondary,
+                            ],
+                          ],
+                        ),
+                        if (!failed) ...[
+                          const SizedBox(height: 18),
+                          Divider(height: 1, color: colors.line),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 18, 8, 10),
+                            child: _RouteJourney(
+                              fraction: _RouteJourney.fractionFor(
+                                status,
+                                step,
+                                telemetry,
+                              ),
+                              storeLabel: 'Tienda',
+                              homeLabel:
+                                  _text(
+                                    order['delivery_address'],
+                                  )?.split(' · ').first ??
+                                  'Tu casa',
+                              reduceMotion: AppMotion.reduceMotion(context),
+                              labelGap: 10,
+                            ),
+                          ),
+                        ],
+                        if (riderName != null) ...[
+                          const SizedBox(height: 12),
+                          Divider(height: 1, color: colors.line),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              if (riderPhoto != null)
+                                FastGoImage(
+                                  url: riderPhoto,
+                                  width: 36,
+                                  height: 36,
+                                  borderRadius: BorderRadius.circular(10),
+                                  semanticLabel: riderName,
+                                )
+                              else
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: colors.background,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    FastGoUi.initials(riderName),
+                                    style: FastGoType.shopDisplay(
+                                      13,
+                                      color: colors.text,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      riderName,
+                                      style: FastGoType.text(
+                                        13,
+                                        weight: FontWeight.w600,
+                                        color: colors.text,
+                                      ),
+                                    ),
+                                    Text(
+                                      riderPlate ?? 'Repartidor asignado',
+                                      style: FastGoType.text(
+                                        12,
+                                        color: colors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ],
+                        const SizedBox(height: 14),
+                        _TrackOrderButton(mapFirst: mapFirst),
                       ],
                     ),
-                    if (!failed) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        stepMessage,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: FastGoType.text(
-                          13,
-                          weight: FontWeight.w600,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      _RouteJourney(
-                        fraction: _RouteJourney.fractionFor(
-                          status,
-                          step,
-                          telemetry,
-                        ),
-                        storeLabel: 'Tienda',
-                        homeLabel:
-                            _text(
-                              order['delivery_address'],
-                            )?.split(' · ').first ??
-                            'Tu casa',
-                        reduceMotion: AppMotion.reduceMotion(context),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    if (riderName != null)
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            riderPhoto != null
-                                ? FastGoImage(
-                                    url: riderPhoto,
-                                    width: 34,
-                                    height: 34,
-                                    borderRadius: BorderRadius.circular(10),
-                                    semanticLabel: riderName,
-                                  )
-                                : Container(
-                                    width: 34,
-                                    height: 34,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: colors.delivered.withValues(
-                                        alpha: 0.14,
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      FastGoUi.initials(riderName),
-                                      style: FastGoType.shopDisplay(
-                                        13,
-                                        color: colors.delivered,
-                                      ),
-                                    ),
-                                  ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    riderName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FastGoType.text(
-                                      13,
-                                      weight: FontWeight.w700,
-                                      color: colors.text,
-                                    ),
-                                  ),
-                                  Text(
-                                    riderPlate ?? 'Repartidor asignado',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: FastGoType.text(
-                                      11.5,
-                                      tabular: true,
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const _TrackOrderButton(),
-                          ],
-                        ),
-                      )
-                    else
-                      // No rider yet: the status is already shown above, so the
-                      // card only needs its call to action.
-                      const _TrackOrderButton(expand: true),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1431,7 +1599,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       builder: (ctx) => AlertDialog(
         title: Text(
           '¿Cancelar pedido?',
-          style: FastGoType.display(22, color: colors.text),
+          style: FastGoType.shopDisplay(22, color: colors.text),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2291,7 +2459,7 @@ class _LiveDispatchStageSection extends StatelessWidget {
                                   if (displayEta != 0)
                                     TextSpan(
                                       text: ' min',
-                                      style: FastGoType.display(
+                                      style: FastGoType.shopDisplay(
                                         24,
                                         color: colors.accentText,
                                         tracking: -0.02,
@@ -2305,7 +2473,7 @@ class _LiveDispatchStageSection extends StatelessWidget {
                         maxLines: showEta ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style:
-                            FastGoType.display(
+                            FastGoType.shopDisplay(
                               showEta && displayEta != 0 ? 48 : 32,
                               color: colors.text,
                               height: showEta ? 1.0 : 1.08,
@@ -2379,6 +2547,7 @@ class _RouteJourney extends StatelessWidget {
     required this.homeLabel,
     required this.reduceMotion,
     this.riderChild,
+    this.labelGap = 6,
   });
 
   final double fraction;
@@ -2386,6 +2555,7 @@ class _RouteJourney extends StatelessWidget {
   final String homeLabel;
   final bool reduceMotion;
   final Widget? riderChild;
+  final double labelGap;
 
   static Widget buildRiderIllustration(
     BuildContext context, {
@@ -2421,6 +2591,7 @@ class _RouteJourney extends StatelessWidget {
   static const _pin = 30.0;
   static const _bikeW = 74.0;
   static const _bikeH = 64.0;
+  static const _pinGap = 6.0;
 
   @override
   Widget build(BuildContext context) {
@@ -2464,11 +2635,16 @@ class _RouteJourney extends StatelessWidget {
             builder: (context, c) {
               final start = _pin / 2;
               final span = math.max(0.0, c.maxWidth - _pin);
-              final maxBikeX = math.max(0.0, c.maxWidth - _bikeW);
-              final bikeX = (start + span * t - _bikeW / 2).clamp(
-                0.0,
-                maxBikeX,
+              // The rider rides between the pins, never on top of them.
+              final minBikeX = _pin + _pinGap;
+              final maxBikeX = math.max(
+                minBikeX,
+                c.maxWidth - _pin - _pinGap - _bikeW,
               );
+              final bikeX = minBikeX + (maxBikeX - minBikeX) * t;
+              final road = span <= 0
+                  ? 0.0
+                  : ((bikeX + _bikeW / 2 - start) / span).clamp(0.0, 1.0);
               return SizedBox(
                 height: _bikeH + _pin / 2 + 2,
                 child: Stack(
@@ -2481,7 +2657,7 @@ class _RouteJourney extends StatelessWidget {
                       height: 4,
                       child: CustomPaint(
                         painter: _RoadPainter(
-                          progress: t,
+                          progress: t <= 0 ? 0 : road,
                           done: colors.accent,
                           todo: colors.lineStrong,
                         ),
@@ -2518,7 +2694,7 @@ class _RouteJourney extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 6),
+        SizedBox(height: labelGap),
         Row(
           children: [
             Expanded(
@@ -2765,7 +2941,7 @@ class _TerminalOrderHeader extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             storeName ?? 'Pedido entregado',
-            style: FastGoType.display(
+            style: FastGoType.shopDisplay(
               30,
               color: colors.text,
               height: 1.08,
@@ -3790,35 +3966,38 @@ class _OrderHistorySheetState extends State<_OrderHistorySheet> {
 
 /// Visual "Seguir pedido" affordance; the whole active order card handles taps.
 class _TrackOrderButton extends StatelessWidget {
-  final bool expand;
-
-  const _TrackOrderButton({this.expand = false});
+  final bool mapFirst;
+  const _TrackOrderButton({required this.mapFirst});
 
   @override
   Widget build(BuildContext context) {
     final colors = FastGoColors.of(context);
     return Container(
-      height: expand ? 44 : 38,
-      width: expand ? double.infinity : null,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      key: const ValueKey('editorial-track-button'),
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: colors.accent,
-        borderRadius: BorderRadius.circular(expand ? 14 : 11),
+        color: mapFirst ? colors.accent : const Color(0xFF241B17),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            'Seguir pedido',
-            style: FastGoType.text(
-              expand ? 14 : 13,
-              weight: FontWeight.w700,
-              color: colors.onAccent,
+          Expanded(
+            child: Text(
+              mapFirst ? 'Abrir seguimiento' : 'Seguir pedido',
+              style: FastGoType.text(
+                14,
+                weight: FontWeight.w600,
+                color: Colors.white,
+              ),
             ),
           ),
-          const SizedBox(width: 5),
-          Icon(Icons.arrow_forward_rounded, size: 15, color: colors.onAccent),
+          const SizedBox(width: 8),
+          Icon(
+            mapFirst ? LucideIcons.navigation : LucideIcons.arrowRight,
+            size: 20,
+            color: Colors.white,
+          ),
         ],
       ),
     );

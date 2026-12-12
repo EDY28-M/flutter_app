@@ -257,10 +257,7 @@ class _FastGoRiseState extends State<FastGoRise>
     if (AppMotion.reduceMotion(context)) return widget.child;
     return FadeTransition(
       opacity: _curved,
-      child: SlideTransition(
-        position: _slide,
-        child: widget.child,
-      ),
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }
@@ -482,6 +479,7 @@ class FastGoSectionHeader extends StatelessWidget {
   final String? subtitle;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool commerceScale;
 
   const FastGoSectionHeader({
     super.key,
@@ -490,10 +488,15 @@ class FastGoSectionHeader extends StatelessWidget {
     this.subtitle,
     this.actionLabel,
     this.onAction,
+    this.commerceScale = false,
   });
 
   Widget _buildTitle(BuildContext context, FastGoColors colors) {
-    final base = FastGoUi.heading(context, 19.5, height: 1.1);
+    final base = FastGoUi.heading(
+      context,
+      commerceScale ? FastGoType.shopSectionSize : 19.5,
+      height: 1.1,
+    );
     final h = highlight;
     if (h == null || h.isEmpty || !title.contains(h)) {
       return Text(
@@ -540,7 +543,7 @@ class FastGoSectionHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: FastGoType.text(
-                    12.5,
+                    commerceScale ? FastGoType.shopSupportingSize : 12.5,
                     color: colors.textSecondary,
                     height: 1.2,
                   ),
@@ -566,7 +569,7 @@ class FastGoSectionHeader extends StatelessWidget {
                   Text(
                     actionLabel!,
                     style: FastGoType.text(
-                      12.5,
+                      commerceScale ? FastGoType.shopSupportingSize : 12.5,
                       weight: FontWeight.w700,
                       color: colors.accentText,
                       height: 1.0,

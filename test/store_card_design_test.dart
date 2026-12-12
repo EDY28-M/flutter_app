@@ -15,6 +15,49 @@ Map<String, dynamic> pharmacy(String name) => {
 };
 
 void main() {
+  testWidgets('directory searches and filters real store rows at phone width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: StoresListScreen(
+          categoryName: 'Todas las tiendas',
+          loadStores: ({required category, required forceRefresh}) async => [
+            pharmacy('Botica Amazonas'),
+            {
+              'name': 'Café Central',
+              'category_name': 'Café',
+              'directory_only': true,
+            },
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 tiendas'), findsOneWidget);
+    expect(find.text('Botica Amazonas'), findsOneWidget);
+    expect(find.text('Café Central'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'cafe');
+    await tester.pumpAndSettle();
+    expect(find.text('1 tienda'), findsOneWidget);
+    expect(find.text('Botica Amazonas'), findsNothing);
+    expect(find.text('Café Central'), findsOneWidget);
+    await tester.tap(find.byTooltip('Limpiar búsqueda'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Farmacia').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Botica Amazonas'), findsOneWidget);
+    expect(find.text('Café Central'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'sin coincidencias');
+    await tester.pumpAndSettle();
+    expect(find.text('No encontramos tiendas'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('the first pharmacies have different illustrative photos', () {
     final covers = [
       'Botica Amazonas',

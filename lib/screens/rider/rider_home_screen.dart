@@ -17,6 +17,7 @@ import '../../services/rider_location_tracker.dart';
 import '../../utils/rider_flow.dart';
 import '../../widgets/fastgo_ui.dart';
 import '../../widgets/rider/rider_home_map.dart';
+import '../../widgets/rider/rider_search_motion.dart';
 import '../../widgets/rider/rider_type.dart';
 import '../../widgets/rider/rider_widgets.dart';
 import 'rider_delivery_screen.dart';
@@ -24,6 +25,15 @@ import 'rider_history_screen.dart';
 
 /// High-contrast ink for map controls and active deliveries.
 const Color _ink = FastGoColors.gradientBottom;
+
+// Keep the actual city visible while there is no work to display.
+double _waitingPanelHeight(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  final safe = MediaQuery.paddingOf(context);
+  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  final preferred = 306.0 + safe.bottom + 125 * math.max(0.0, scale - 1);
+  return math.min(preferred, math.max(160.0, size.height - safe.top - 92));
+}
 
 /// Rider console home, laid out like a driver app: the city map fills the
 /// screen, today's earnings float on top, and the bottom swaps between a
@@ -108,11 +118,18 @@ class _HomeMap extends StatelessWidget {
   Widget build(BuildContext context) {
     final dispatch = context.read<RiderDispatchProvider>();
     final live = context.select<RiderDispatchProvider, bool>((d) => d.isOnline);
+    final waiting = context.select<RiderDispatchProvider, bool>(
+      (d) => d.activeOrders.isEmpty && d.pool.isEmpty,
+    );
     final size = MediaQuery.sizeOf(context);
     final top = MediaQuery.paddingOf(context).top;
     // Mirrors the bottom overlay: the sheet opens at half height, the
     // offline panel is about a third of the screen.
-    final bottom = live ? size.height * _OnlineSheet.initialSize : 310.0;
+    final bottom = live
+        ? (waiting
+              ? _waitingPanelHeight(context)
+              : size.height * _OnlineSheet.initialSize)
+        : 310.0;
     return Selector<RiderDispatchProvider, List<RiderOrder>>(
       selector: (_, d) => d.pool,
       shouldRebuild: (a, b) => !_samePool(a, b),
@@ -369,8 +386,15 @@ class _BottomArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context
-        .select<RiderDispatchProvider, ({bool online, bool ready})>(
-          (d) => (online: d.isOnline, ready: d.profile != null),
+        .select<
+          RiderDispatchProvider,
+          ({bool online, bool ready, bool waiting})
+        >(
+          (d) => (
+            online: d.isOnline,
+            ready: d.profile != null,
+            waiting: d.activeOrders.isEmpty && d.pool.isEmpty,
+          ),
         );
     final reduce = AppMotion.reduceMotion(context);
     final Widget child;
@@ -381,7 +405,13 @@ class _BottomArea extends StatelessWidget {
         child: _LoadingPanel(),
       );
     } else if (state.online) {
-      child = const _OnlineSheet(key: ValueKey('online'));
+      child = state.waiting
+          ? const Align(
+              key: ValueKey('waiting'),
+              alignment: Alignment.bottomCenter,
+              child: _WaitingPanel(),
+            )
+          : const _OnlineSheet(key: ValueKey('online'));
     } else {
       // Scrolls only when a small phone with large text can't fit it.
       child = const Align(
@@ -674,6 +704,271 @@ class _StatTile extends StatelessWidget {
 }
 
 // ── Online sheet ────────────────────────────────────────────────────────
+
+/// Search Live: a compact state display over the actual city map.
+class _WaitingPanel extends StatelessWidget {
+  const _WaitingPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FastGoColors.of(context);
+    final dispatch = context.read<RiderDispatchProvider>();
+    final state = context
+        .select<
+          RiderDispatchProvider,
+          ({int today, double? rating, bool busy, bool healthy})
+        >(
+          (d) => (
+            today: d.profile?.todayDeliveries ?? 0,
+            rating: d.profile?.ratingAvg,
+            busy: d.isTogglingShift,
+            healthy: d.error == null,
+          ),
+        );
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: _waitingPanelHeight(context)),
+      child: Container(
+        width: double.infinity,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: c.surfaceRaised,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          boxShadow: [
+            BoxShadow(
+              color: c.text.withValues(alpha: .08),
+              blurRadius: 20,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 9, 20, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    key: const ValueKey('rider-search-handle'),
+                    width: 28,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.lineStrong,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 17),
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: c.delivered,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'En línea',
+                        style: RiderType.text(
+                          12,
+                          weight: FontWeight.w600,
+                          color: c.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: _WaitingGps(dispatch: dispatch),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Flexible(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: RiderSearchMotion(
+                      active: state.healthy && !state.busy,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Divider(height: 1, color: c.line),
+                const SizedBox(height: 9),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 3,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${state.today}',
+                            style: RiderType.text(
+                              14,
+                              color: c.text,
+                              weight: FontWeight.w700,
+                              tabular: true,
+                            ),
+                          ),
+                          TextSpan(
+                            text: state.today == 1
+                                ? ' entrega hoy'
+                                : ' entregas hoy',
+                          ),
+                        ],
+                      ),
+                      style: RiderType.text(12, color: c.textSecondary),
+                    ),
+                    if (state.rating != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.star, size: 16, color: c.accentText),
+                          const SizedBox(width: 5),
+                          Text(
+                            state.rating!.toStringAsFixed(1),
+                            semanticsLabel:
+                                'Calificación ${state.rating!.toStringAsFixed(1)} de 5',
+                            style: RiderType.text(
+                              14,
+                              weight: FontWeight.w700,
+                              color: c.text,
+                              tabular: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    TextButton(
+                      onPressed: state.busy
+                          ? null
+                          : () => unawaited(dispatch.setOnline(false)),
+                      style: TextButton.styleFrom(
+                        foregroundColor: c.accentText,
+                        backgroundColor: c.background,
+                        minimumSize: const Size(76, 44),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: state.busy
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(LucideIcons.power, size: 16),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Salir',
+                                  style: RiderType.text(
+                                    13,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WaitingGps extends StatelessWidget {
+  const _WaitingGps({required this.dispatch});
+  final RiderDispatchProvider dispatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = FastGoColors.of(context);
+    return ValueListenableBuilder<RiderGpsState>(
+      valueListenable: dispatch.tracker.state,
+      builder: (context, gps, _) {
+        final (icon, label, color, retry) = switch (gps) {
+          RiderGpsState.live => (
+            LucideIcons.locateFixed,
+            'GPS activo',
+            c.delivered,
+            false,
+          ),
+          RiderGpsState.searching => (
+            LucideIcons.locate,
+            'Buscando GPS…',
+            c.textSecondary,
+            false,
+          ),
+          RiderGpsState.denied => (
+            LucideIcons.locateOff,
+            'Permitir GPS',
+            c.cancelled,
+            true,
+          ),
+          RiderGpsState.serviceDisabled => (
+            LucideIcons.mapPinOff,
+            'Activar GPS',
+            c.cancelled,
+            true,
+          ),
+          RiderGpsState.off => (
+            LucideIcons.locate,
+            'GPS en pausa',
+            c.textTertiary,
+            false,
+          ),
+        };
+        final row = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 15),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.end,
+                style: RiderType.text(
+                  11,
+                  color: color,
+                  weight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        );
+        return retry
+            ? InkWell(
+                onTap: dispatch.tracker.retry,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: row,
+                ),
+              )
+            : row;
+      },
+    );
+  }
+}
 
 class _OnlineSheet extends StatelessWidget {
   const _OnlineSheet({super.key});

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/fastgo_colors.dart';
@@ -216,6 +217,7 @@ class _CartScreenState extends State<CartScreen> {
             !(cart.isLoading && cart.carts.isEmpty && cart.currentCart == null);
 
         return Scaffold(
+          backgroundColor: colors.surface,
           body: SafeArea(
             bottom: false,
             child: Column(
@@ -246,7 +248,7 @@ class _CartScreenState extends State<CartScreen> {
                   child: items.isEmpty
                       ? (showEmpty
                             ? const FastGoEmptyState(
-                                icon: Icons.shopping_bag_outlined,
+                                icon: LucideIcons.shoppingBag,
                                 title: 'Tu carrito está vacío',
                                 message:
                                     'Agrega productos desde Inicio, una tienda u Ofertas.',
@@ -260,7 +262,7 @@ class _CartScreenState extends State<CartScreen> {
                             28,
                           ),
                           children: [
-                            const FastGoPageTitle('Tu carrito', size: 36),
+                            const FastGoPageTitle('Tu carrito', size: 28),
                             const SizedBox(height: 6),
                             Row(
                               children: [
@@ -442,7 +444,7 @@ class _Totals extends StatelessWidget {
             ],
           ),
         const SizedBox(height: 12),
-        const FastGoDashedLine(),
+        Divider(height: 1, color: colors.line),
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -496,15 +498,16 @@ class _CartLine extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.lineStrong)),
+        border: Border(bottom: BorderSide(color: colors.line)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FastGoImage(
             url: item['image_url'] as String?,
-            width: 52,
-            height: 52,
+            width: 80,
+            height: 80,
+            borderRadius: BorderRadius.circular(12),
             semanticLabel: name,
           ),
           const SizedBox(width: 12),
@@ -653,11 +656,7 @@ class _Stepper extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          button(
-            '−',
-            qty <= 1 ? 'Quitar del carrito' : 'Quitar uno',
-            onMinus,
-          ),
+          button('−', qty <= 1 ? 'Quitar del carrito' : 'Quitar uno', onMinus),
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 22),
             child: Text(

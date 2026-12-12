@@ -7,6 +7,8 @@ import '../providers/orders_provider.dart';
 import '../providers/shell_navigation.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/cart_summary_bar.dart';
+import '../core/fastgo_colors.dart';
+import '../widgets/fastgo_ui.dart';
 import 'cart_screen.dart';
 import 'home_screen.dart';
 import 'offers_screen.dart';
@@ -90,19 +92,47 @@ class _MainShellState extends State<MainShell> {
                 : const SizedBox.shrink(),
         ],
       ),
-      bottomNavigationBar: Selector<CartProvider, ({int count, double total})>(
-        selector: (_, cart) => (
-          count: cart.totalItemCount,
-          total: CartSummaryBar.summaryOf(cart).total,
-        ),
-        builder: (context, summary, _) => BottomNavBar(
-          current: current,
-          onTap: (item) => context.read<ShellNavigation>().goTo(item),
-          cartCount: summary.count,
-          cartTotal: summary.total,
-          onCart: _openCart,
-        ),
-      ),
+      bottomNavigationBar:
+          Selector<CartProvider, ({int count, int activeCount, double total})>(
+            selector: (_, cart) {
+              final active = CartSummaryBar.summaryOf(cart);
+              return (
+                count: cart.totalItemCount,
+                activeCount: active.count,
+                total: active.total,
+              );
+            },
+            builder: (context, summary, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (summary.activeCount > 0 && current == NavItem.home)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        extensions: [
+                          FastGoColors.of(
+                            context,
+                          ).copyWith(accent: const Color(0xFF241B17)),
+                        ],
+                      ),
+                      child: FastGoCartBar(
+                        count: summary.activeCount,
+                        total: summary.total,
+                        onTap: _openCart,
+                      ),
+                    ),
+                  ),
+                BottomNavBar(
+                  current: current,
+                  onTap: (item) => context.read<ShellNavigation>().goTo(item),
+                  cartCount: summary.count,
+                  cartTotal: summary.total,
+                  onCart: _openCart,
+                ),
+              ],
+            ),
+          ),
     );
   }
 }

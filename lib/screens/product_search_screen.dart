@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../controllers/product_search_controller.dart';
 import '../core/app_theme.dart';
@@ -43,7 +44,9 @@ class _ProductSearchScreenState extends State<ProductSearchScreen> {
               int limit = ProductSearchController.defaultSearchLimit,
             }) async {
               final raw = await customLoader(query, limit: limit);
-              return raw.map(SearchProductItem.fromJson).toList(growable: false);
+              return raw
+                  .map(SearchProductItem.fromJson)
+                  .toList(growable: false);
             },
       useLocalIndex: true,
     );
@@ -77,6 +80,7 @@ class _ProductSearchScreenState extends State<ProductSearchScreen> {
     final padding = FastGoUi.pagePadding(context);
 
     return Scaffold(
+      backgroundColor: FastGoColors.of(context).surface,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -105,10 +109,7 @@ class _ProductSearchScreenState extends State<ProductSearchScreen> {
                       padding.right,
                       14,
                     ),
-                    child: const FastGoPageTitle(
-                      '¿Qué buscas hoy?',
-                      highlight: 'buscas',
-                    ),
+                    child: const FastGoPageTitle('¿Qué buscas hoy?', size: 26),
                   ),
                   Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -150,7 +151,7 @@ class _ProductSearchScreenState extends State<ProductSearchScreen> {
                   }
                   if (state.error != null && !state.loading) {
                     return FastGoEmptyState(
-                      icon: Icons.cloud_off_rounded,
+                      icon: LucideIcons.cloudOff,
                       title: 'No pudimos buscar',
                       message: state.error!,
                       onRetry: () =>
@@ -159,7 +160,7 @@ class _ProductSearchScreenState extends State<ProductSearchScreen> {
                   }
                   if (state.results.isEmpty) {
                     return FastGoEmptyState(
-                      icon: Icons.search_off_rounded,
+                      icon: LucideIcons.searchX,
                       title: 'Sin resultados para “${state.query}”',
                       message:
                           'Prueba con otra palabra o con el nombre de la tienda.',
@@ -472,7 +473,7 @@ class _SearchResultRow extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: colors.lineStrong)),
+            border: Border(bottom: BorderSide(color: colors.line)),
           ),
           child: Row(
             children: [
@@ -516,8 +517,8 @@ class _SearchResultRow extends StatelessWidget {
               const SizedBox(width: 14),
               FastGoImage(
                 url: item.imageUrl,
-                width: 72,
-                height: 72,
+                width: 92,
+                height: 92,
                 borderRadius: BorderRadius.circular(14),
                 semanticLabel: item.name,
                 fadeInDuration: Duration.zero,

@@ -14,6 +14,15 @@ import 'package:google_fonts/google_fonts.dart';
 class FastGoType {
   FastGoType._();
 
+  // Customer commerce typography scale, in logical pixels.
+  static const double shopTitleSize = 28;
+  static const double shopSectionSize = 20;
+  static const double shopItemSize = 16;
+  static const double shopBodySize = 15;
+  static const double shopSupportingSize = 14;
+  static const double shopMetaSize = 13;
+  static const double shopNavSize = 12;
+
   /// `flutter test` runs without network, so tests keep the default
   /// family instead of letting google_fonts try (and fail) to download.
   static final bool _runtimeFonts =
@@ -147,10 +156,7 @@ class FastGoType {
     FontStyle fontStyle,
   ) {
     return _publicSansBaseCache.putIfAbsent((weight, fontStyle), () {
-      return GoogleFonts.publicSans(
-        fontWeight: weight,
-        fontStyle: fontStyle,
-      );
+      return GoogleFonts.publicSans(fontWeight: weight, fontStyle: fontStyle);
     });
   }
 
@@ -190,8 +196,7 @@ class FastGoType {
   }
 
   /// Family name of the regular body face, for [ThemeData.fontFamily].
-  static String? get bodyFamily =>
-      (_runtimeFonts || textLoaderOverride != null)
+  static String? get bodyFamily => (_runtimeFonts || textLoaderOverride != null)
       ? _cachedTextBase(FontWeight.w400, FontStyle.normal).fontFamily
       : null;
 }
