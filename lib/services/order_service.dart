@@ -64,12 +64,14 @@ class OrderService {
     required String deliveryAddressId,
     String? notes,
     double? expectedTotal,
+    int redeemPoints = 0,
   }) async {
     final body = {
       'cart_id': cartId,
       'delivery_address_id': deliveryAddressId,
       'notes': ?notes,
       'expected_total_amount': ?expectedTotal,
+      if (redeemPoints > 0) 'redeem_points': redeemPoints,
     };
     final res = await ApiClient.post('/api/orders', body: body, useAuth: true);
     if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -85,11 +87,16 @@ class OrderService {
   static Future<Map<String, dynamic>> quote({
     required String cartId,
     required String addressId,
+    int redeemPoints = 0,
   }) async {
     final res = await ApiClient.post(
       '/api/checkout/quote',
       useAuth: true,
-      body: {'cart_id': cartId, 'delivery_address_id': addressId},
+      body: {
+        'cart_id': cartId,
+        'delivery_address_id': addressId,
+        if (redeemPoints > 0) 'redeem_points': redeemPoints,
+      },
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception(

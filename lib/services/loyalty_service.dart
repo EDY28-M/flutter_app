@@ -32,17 +32,4 @@ class LoyaltyService {
     if (fee is num) return fee.toDouble();
     return null;
   }
-
-  static Future<List<Map<String, dynamic>>> getRedeemableProducts() async {
-    final res = await ApiClient.get(
-      '/api/users/me/loyalty/redeemable-products',
-      useAuth: true,
-    );
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      final root = _unwrapMap(jsonDecode(res.body)) ?? <String, dynamic>{};
-      final list = root['items'] as List? ?? [];
-      return List<Map<String, dynamic>>.from(list);
-    }
-    return [];
-  }
 }

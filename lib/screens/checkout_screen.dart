@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_theme.dart';
@@ -40,6 +41,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   double? _quotedSubtotal;
   bool _coverageVerified = false;
   int _quoteGeneration = 0;
+  // Points the customer asked to spend; the quote clamps it server-side.
+  int _redeemPoints = 0;
+  double _pointsDiscount = 0;
+  int _pointsBalance = 0;
+  int _maxRedeemPoints = 0;
+  int _earnPoints = 0;
 
   @override
   void initState() {
@@ -98,6 +105,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _deliveryFee = null;
         _quotedTotal = null;
         _quotedSubtotal = null;
+        _pointsDiscount = 0;
         _coverageVerified = false;
         _quoteError = (cartId == null || cartId.isEmpty)
             ? 'No se pudo identificar tu carrito.'
@@ -109,9 +117,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final quote = await OrderService.quote(
         cartId: cartId,
         addressId: addressId,
+        redeemPoints: _redeemPoints,
       );
       if (!mounted || generation != _quoteGeneration) return;
+      final loyalty = quote['loyalty'] is Map
+          ? Map<String, dynamic>.from(quote['loyalty'] as Map)
+          : const <String, dynamic>{};
       setState(() {
+        _redeemPoints = FastGoUi.number(loyalty['redeem_points']).toInt();
+        _pointsBalance = FastGoUi.number(loyalty['points_balance']).toInt();
+        _maxRedeemPoints = FastGoUi.number(
+          loyalty['max_redeem_points'],
+        ).toInt();
+        _earnPoints = FastGoUi.number(loyalty['earn_points']).toInt();
+        _pointsDiscount = FastGoUi.number(quote['discount_amount']);
         _deliveryFee = FastGoUi.number(quote['delivery_fee_amount']);
         _quotedTotal = FastGoUi.number(quote['total_amount']);
         _quotedSubtotal = FastGoUi.number(quote['subtotal']);
@@ -150,6 +169,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         cartId: cartId,
         deliveryAddressId: addressId,
         expectedTotal: _quotedTotal,
+        redeemPoints: _redeemPoints,
       );
       widget.onSuccess();
       if (!mounted) return;
@@ -184,6 +204,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  void _toggleRedeem(bool use) {
+    if (_placing || _quoting) return;
+    setState(() => _redeemPoints = use ? _maxRedeemPoints : 0);
+    _quoteDelivery();
+  }
+
   Future<void> _addAddress() async {
     await Navigator.push(
       context,
@@ -214,6 +240,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         !_quoting;
 
     return Scaffold(
+      backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
         child: _loading
@@ -246,8 +273,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     alignment: Alignment.centerLeft,
                     child: FastGoBackButton(),
                   ),
-                  const FastGoPageTitle('Confirmar pedido', size: 36),
-                  const SizedBox(height: 22),
+                  const FastGoPageTitle('Confirmar pedido', size: 28),
+                  const SizedBox(height: 7),
+                  Text(
+                    'Revisa tu entrega y el importe final.',
+                    style: FastGoType.text(14, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 24),
                   Text(
                     'Entregar en',
                     style: FastGoType.text(
@@ -369,7 +401,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ),
                   const SizedBox(height: 4),
-                  const FastGoDashedLine(),
+                  Divider(height: 1, color: colors.line),
                   const SizedBox(height: 12),
                   if (_quotedSubtotal != null &&
                       (_quotedSubtotal! - subtotal).abs() > .009)
@@ -382,13 +414,89 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       'La cobertura de esta dirección aún no está verificada.',
                     ),
                   const SizedBox(height: 8),
-                  const Text('Forma de pago: efectivo al recibir'),
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          LucideIcons.banknote,
+                          color: colors.accentText,
+                          size: 23,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Forma de pago',
+                              style: FastGoType.text(
+                                12,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Efectivo al recibir',
+                              style: FastGoType.shopDisplay(
+                                16,
+                                weight: FontWeight.w600,
+                                color: colors.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_maxRedeemPoints > 0) ...[
+                    const SizedBox(height: 14),
+                    _PointsToggle(
+                      balance: _pointsBalance,
+                      maxRedeem: _maxRedeemPoints,
+                      using: _redeemPoints > 0,
+                      enabled: !_placing && !_quoting,
+                      onChanged: _toggleRedeem,
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   _FeeRow(
                     quoting: _quoting,
                     fee: _deliveryFee,
                     error: _quoteError,
                     onRetry: _quoteDelivery,
                   ),
+                  if (_pointsDiscount > 0) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Descuento con puntos',
+                          style: FastGoType.text(
+                            15,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '−${FastGoUi.money(_pointsDiscount)}',
+                          style: FastGoType.text(
+                            15,
+                            weight: FontWeight.w700,
+                            tabular: true,
+                            color: colors.accentText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -413,6 +521,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ],
                   ),
+                  if (total != null && _earnPoints > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Ganarás $_earnPoints pts cuando pagues tu pedido.',
+                      textAlign: TextAlign.right,
+                      style: FastGoType.text(13, color: colors.textSecondary),
+                    ),
+                  ],
                 ],
               ),
       ),
@@ -426,6 +542,86 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 onPressed: canPlace ? _placeOrder : null,
               ),
             ),
+    );
+  }
+}
+
+/// Spend FastGo points on the order (100 pts = S/ 1, up to the subtotal).
+class _PointsToggle extends StatelessWidget {
+  final int balance;
+  final int maxRedeem;
+  final bool using;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+
+  const _PointsToggle({
+    required this.balance,
+    required this.maxRedeem,
+    required this.using,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FastGoColors.of(context);
+    final detail = using
+        ? 'Usas $maxRedeem pts · −${FastGoUi.money(maxRedeem / 100)}'
+        : 'Tienes $balance pts · hasta −${FastGoUi.money(maxRedeem / 100)}';
+    return MergeSemantics(
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.background,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              LucideIcons.sparkles,
+              color: colors.accentText,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Puntos FastGo',
+                  style: FastGoType.shopDisplay(
+                    16,
+                    weight: FontWeight.w600,
+                    color: colors.text,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detail,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: FastGoType.text(
+                    13,
+                    tabular: true,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: using,
+            onChanged: enabled ? onChanged : null,
+            activeThumbColor: Colors.white,
+            activeTrackColor: colors.accent,
+            inactiveThumbColor: colors.textSecondary,
+            inactiveTrackColor: colors.surface,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -533,13 +729,15 @@ class _AddressOption extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
           decoration: BoxDecoration(
-            color: FastGoColors.of(context).surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
+            color: selected
+                ? colors.accent.withValues(alpha: .055)
+                : colors.surface,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected
                   ? colors.accentText
                   : FastGoColors.of(context).lineStrong,
-              width: 1.5,
+              width: 1,
             ),
           ),
           child: Row(

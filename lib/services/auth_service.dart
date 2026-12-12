@@ -177,7 +177,6 @@ class AuthService {
     required String firstName,
     required String lastName,
     required String authProvider,
-    String? phoneE164,
     String? email,
     String? password,
   }) async {
@@ -186,7 +185,6 @@ class AuthService {
       'last_name': lastName,
       'auth_provider': authProvider,
     };
-    if (phoneE164 != null) body['phone_e164'] = phoneE164;
     if (email != null) body['email'] = email;
     if (password != null && password.isNotEmpty) body['password'] = password;
 
@@ -200,6 +198,29 @@ class AuthService {
     throw Exception(
       ApiClient.extractErrorMessage(response.body, 'Error al registrarse'),
     );
+  }
+
+  /// Saves the customer's name (phone sign-ups start without one) and keeps
+  /// the stored session user in sync.
+  static Future<void> updateName({
+    required String firstName,
+    required String lastName,
+  }) async {
+    final response = await ApiClient.patch(
+      '/api/users/me',
+      useAuth: true,
+      body: {'first_name': firstName, 'last_name': lastName},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        ApiClient.extractErrorMessage(response.body, 'No se pudo guardar tu nombre'),
+      );
+    }
+    final current = await user;
+    if (current != null) {
+      _user = {...current, 'first_name': firstName, 'last_name': lastName};
+      await _storage.write(key: _keyUser, value: jsonEncode(_user));
+    }
   }
 
   static Future<Map<String, dynamic>> loginWithEmail({

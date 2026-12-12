@@ -117,33 +117,29 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> loginWithOtp(String phone, String code) async {
+  /// Phone OTP signs in or, for a new number, creates the account.
+  /// Returns null on failure; otherwise whether the account is new.
+  Future<bool?> loginWithOtp(String phone, String code) async {
     _setLoading(true);
     try {
-      await _completeSignIn(
-        await AuthService.loginWithOtp(phoneE164: phone, otpCode: code),
+      final response = await AuthService.loginWithOtp(
+        phoneE164: phone,
+        otpCode: code,
       );
+      await _completeSignIn(response);
       _setLoading(false);
-      return true;
+      final data = response['data'] as Map<String, dynamic>? ?? response;
+      return data['is_new_user'] == true;
     } catch (e) {
       _setError(e.toString());
-      return false;
+      return null;
     }
   }
 
-  Future<bool> registerWithPhone(
-    String phone,
-    String firstName,
-    String lastName,
-  ) async {
+  Future<bool> saveName(String firstName, String lastName) async {
     _setLoading(true);
     try {
-      await AuthService.register(
-        firstName: firstName,
-        lastName: lastName,
-        authProvider: 'phone',
-        phoneE164: phone,
-      );
+      await AuthService.updateName(firstName: firstName, lastName: lastName);
       await _checkAuth();
       _setLoading(false);
       return true;

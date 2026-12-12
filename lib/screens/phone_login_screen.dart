@@ -24,7 +24,10 @@ class PhoneLoginScreen extends StatefulWidget {
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   bool _otpSent = false;
+  bool _askName = false;
   bool _sendingOtp = false;
   String? _otpError;
 
@@ -32,6 +35,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   void dispose() {
     _phoneController.dispose();
     _otpController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     super.dispose();
   }
 
@@ -114,11 +119,34 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     setState(() => _otpError = null);
 
     final auth = context.read<AuthProvider>();
-    final success = await auth.loginWithOtp(phone, code);
+    final isNewUser = await auth.loginWithOtp(phone, code);
+    if (!mounted) return;
 
-    if (mounted && success) {
+    if (isNewUser == null) {
+      setState(() => _otpError = auth.error);
+    } else if (isNewUser) {
+      // New numbers sign up here: ask the name stores and riders will see.
+      setState(() => _askName = true);
+    } else {
       Navigator.of(context).popUntil((route) => route.isFirst);
-    } else if (mounted && auth.error != null) {
+    }
+  }
+
+  Future<void> _saveName() async {
+    final firstName = _firstNameController.text.trim();
+    final lastName = _lastNameController.text.trim();
+    if (firstName.isEmpty || lastName.isEmpty) {
+      setState(() => _otpError = 'Ingresa tu nombre y apellido');
+      return;
+    }
+    setState(() => _otpError = null);
+
+    final auth = context.read<AuthProvider>();
+    final saved = await auth.saveName(firstName, lastName);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else {
       setState(() => _otpError = auth.error);
     }
   }
@@ -158,7 +186,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             children: [
                           const SizedBox(height: 32),
                           Text(
-                            'Ingresa tu celular',
+                            _askName ? '¿Cómo te llamas?' : 'Ingresa tu celular',
                             style: FastGoType.publicSans(
                               color: const Color(0xFF241B17),
                               fontSize: 36,
@@ -168,15 +196,29 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Te enviaremos un código de verificación por SMS',
+                            _askName
+                                ? 'Así te verán la tienda y el repartidor.'
+                                : 'Te enviaremos un código de verificación por SMS',
                             style: FastGoType.publicSans(
                               color: const Color(0xFF655A54),
                               fontSize: 18,
                             ),
                           ),
                           const SizedBox(height: 40),
-                          _buildPhoneInput(),
-                          if (_otpSent) ...[
+                          if (_askName) ...[
+                            _buildTextInput(
+                              controller: _firstNameController,
+                              hint: 'Nombre',
+                              autofocus: true,
+                            ),
+                            const SizedBox(height: 16),
+                            _buildTextInput(
+                              controller: _lastNameController,
+                              hint: 'Apellido',
+                            ),
+                          ] else
+                            _buildPhoneInput(),
+                          if (_otpSent && !_askName) ...[
                             const SizedBox(height: 24),
                             _buildOtpInput(),
                             const SizedBox(height: 12),
@@ -311,6 +353,39 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     );
   }
 
+  Widget _buildTextInput({
+    required TextEditingController controller,
+    required String hint,
+    bool autofocus = false,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8DED5)),
+      ),
+      child: TextField(
+        controller: controller,
+        autofocus: autofocus,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.next,
+        maxLength: 100,
+        cursorColor: const Color(0xFFD3420C),
+        style: FastGoType.publicSans(color: const Color(0xFF241B17), fontSize: 20),
+        decoration: InputDecoration(
+          filled: false,
+          hintText: hint,
+          hintStyle: FastGoType.publicSans(color: const Color(0xFF655A54), fontSize: 18),
+          counterText: '',
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        ),
+      ),
+    );
+  }
+
   Widget _buildOtpInput() {
     return Container(
       decoration: BoxDecoration(
@@ -364,7 +439,9 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
             onTap: busy
                 ? null
                 : () {
-                    if (isOtpStep) {
+                    if (_askName) {
+                      _saveName();
+                    } else if (isOtpStep) {
                       _verifyAndLogin();
                     } else {
                       _sendOtp();
@@ -381,8 +458,10 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                     _sendingOtp
                         ? 'Enviando...'
                         : authLoading
-                            ? 'Verificando...'
-                            : isOtpStep
+                            ? (_askName ? 'Guardando...' : 'Verificando...')
+                            : _askName
+                                ? 'Guardar y continuar'
+                                : isOtpStep
                                 ? 'Verificar y continuar'
                                 : 'Continuar',
                     style: FastGoType.publicSans(
