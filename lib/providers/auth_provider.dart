@@ -21,6 +21,10 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoggedIn = false;
   bool get isLoggedIn => _isLoggedIn;
 
+  bool _isGuest = false;
+  bool get isGuest => _isGuest;
+  bool get canBrowseCatalog => _isLoggedIn || _isGuest;
+
   Map<String, dynamic>? _user;
   Map<String, dynamic>? get user => _user;
 
@@ -58,6 +62,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _checkAuth() async {
     _isLoggedIn = await AuthService.isLoggedIn;
     _user = await AuthService.user;
+    if (_isLoggedIn) _isGuest = false;
     _isCheckingAuth = false;
     notifyListeners();
 
@@ -68,6 +73,19 @@ class AuthProvider extends ChangeNotifier {
       unawaited(SocketService.instance.connect());
       unawaited(FCMService.instance.syncTokenWithBackend());
     }
+  }
+
+  void enterGuestMode() {
+    _isGuest = true;
+    _error = null;
+    notifyListeners();
+  }
+
+  void exitGuestMode() {
+    if (!_isGuest) return;
+    _isGuest = false;
+    _error = null;
+    notifyListeners();
   }
 
   /// One login for every account: app_backend's `user.role` decides whether
@@ -109,6 +127,18 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(true);
     try {
       await _completeSignIn(await AuthService.signInWithGoogle());
+      _setLoading(false);
+      return true;
+    } catch (e) {
+      _setError(e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> signInWithApple() async {
+    _setLoading(true);
+    try {
+      await _completeSignIn(await AuthService.signInWithApple());
       _setLoading(false);
       return true;
     } catch (e) {
@@ -194,8 +224,28 @@ class AuthProvider extends ChangeNotifier {
     await FCMService.instance.unregisterFromBackend();
     await AuthService.signOut();
     _isLoggedIn = false;
+    _isGuest = false;
     _user = null;
     notifyListeners();
+  }
+
+  Future<void> deleteAccount() async {
+    _setLoading(true);
+    try {
+      await AuthService.deleteAccount();
+      SocketService.instance.disconnect();
+      StoreService.clearCache();
+      FCMService.instance.clearLocalToken();
+      _isLoggedIn = false;
+      _isGuest = false;
+      _user = null;
+      _isLoading = false;
+      _error = null;
+      notifyListeners();
+    } catch (e) {
+      _setError(e.toString());
+      rethrow;
+    }
   }
 
   void clearError() {

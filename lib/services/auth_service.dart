@@ -1,13 +1,13 @@
 import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'api_client.dart';
 import 'api_session.dart';
 import 'store_service.dart';
 import '../config/app_config.dart';
 
 class AuthService {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = ApiSession.secureStorage;
   static const _keyUser = 'user';
 
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
@@ -28,10 +28,12 @@ class AuthService {
         _user = decoded;
         return _user;
       }
-    } catch (_) {
+    } on FormatException {
       try {
         await _storage.delete(key: _keyUser);
       } catch (_) {}
+    } catch (_) {
+      // Preserve persisted profile on transient keychain/storage errors.
     }
     return null;
   }
@@ -107,6 +109,50 @@ class AuthService {
     );
   }
 
+  static Future<Map<String, dynamic>> signInWithApple() async {
+    late final AuthorizationCredentialAppleID credential;
+    try {
+      credential = await SignInWithApple.getAppleIDCredential(
+        scopes: const [
+          AppleIDAuthorizationScopes.email,
+          AppleIDAuthorizationScopes.fullName,
+        ],
+      );
+    } on SignInWithAppleAuthorizationException catch (e) {
+      if (e.code == AuthorizationErrorCode.canceled) {
+        throw Exception('Cancelado por el usuario');
+      }
+      throw Exception('No se pudo iniciar sesión con Apple');
+    } on SignInWithAppleException {
+      throw Exception('Iniciar sesión con Apple no está disponible aquí');
+    }
+
+    final identityToken = credential.identityToken;
+    if (identityToken == null || identityToken.isEmpty) {
+      throw Exception('No se obtuvo el token de Apple');
+    }
+
+    final response = await ApiClient.post(
+      '/api/auth/apple',
+      body: {
+        'identity_token': identityToken,
+        if ((credential.givenName ?? '').trim().isNotEmpty)
+          'first_name': credential.givenName!.trim(),
+        if ((credential.familyName ?? '').trim().isNotEmpty)
+          'last_name': credential.familyName!.trim(),
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      await _saveCustomerSession(json);
+      return json;
+    }
+    throw Exception(
+      ApiClient.extractErrorMessage(response.body, 'Error en Apple Sign-In'),
+    );
+  }
+
   static Future<Map<String, dynamic>> sendOtp({
     required String target,
     required String channel,
@@ -127,14 +173,14 @@ class AuthService {
       );
     } on FormatException catch (_) {
       throw Exception(
-        'Servidor no disponible. Verifica que el backend (npm run start) y ngrok estén corriendo.',
+        'El servicio no está disponible en este momento. Intenta de nuevo en unos segundos.',
       );
     } on Exception catch (e) {
       if (e.toString().contains('SocketException') ||
           e.toString().contains('Connection') ||
           e.toString().contains('Timeout')) {
         throw Exception(
-          'Sin conexión. Verifica tu internet y que el backend y ngrok estén activos.',
+          'Sin conexión. Verifica tu acceso a internet e intenta de nuevo.',
         );
       }
       rethrow;
@@ -147,7 +193,7 @@ class AuthService {
     } on FormatException {
       if (body.toLowerCase().contains('offline') || body.contains('<')) {
         throw Exception(
-          'Servidor no disponible. Verifica que el backend (npm run start) y ngrok estén corriendo.',
+          'El servicio no está disponible en este momento. Intenta de nuevo en unos segundos.',
         );
       }
       rethrow;
@@ -246,6 +292,19 @@ class AuthService {
     try {
       await ApiClient.post('/api/auth/logout', useAuth: true);
     } catch (_) {}
+    await clearSession();
+  }
+
+  static Future<void> deleteAccount() async {
+    final response = await ApiClient.delete('/api/users/me', useAuth: true);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        ApiClient.extractErrorMessage(
+          response.body,
+          'No se pudo eliminar tu cuenta. Intenta de nuevo.',
+        ),
+      );
+    }
     await clearSession();
   }
 }

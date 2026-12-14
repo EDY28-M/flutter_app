@@ -17,9 +17,46 @@ const Color _kNavBlue = Color(0xFF1A73E8);
 const Color _kNavShadow = Color(0x33102A43);
 const Color _kRiderEmerald = Color(0xFF207747);
 const double _kRouteDeviationThresholdMeters = 120.0;
+const double _kLastMileMinMeters = 3.0;
 // 54 steps across 1800ms yields a smooth 30fps GPU pulse while skipping
 // redundant 120Hz FFI updates on high-refresh-rate displays.
 const int _kPulseSteps = 54;
+
+/// Off-street dotted connector bridging the snapped street endpoint directly
+/// to the exact house/store pin.
+@visibleForTesting
+class LastMileApproach {
+  const LastMileApproach({
+    required this.streetEnd,
+    required this.target,
+    required this.shaft,
+  });
+
+  final Geographic streetEnd;
+  final Geographic target;
+  final List<Geographic> shaft;
+
+  /// Returns `null` when [streetEnd] is already within [_kLastMileMinMeters]
+  /// of [target].
+  static LastMileApproach? build({
+    required Geographic streetEnd,
+    required Geographic target,
+  }) {
+    final dist = DeliveryEtaCalculator.haversineMeters(
+      streetEnd.lat,
+      streetEnd.lon,
+      target.lat,
+      target.lon,
+    );
+    if (!dist.isFinite || dist < _kLastMileMinMeters) return null;
+
+    return LastMileApproach(
+      streetEnd: streetEnd,
+      target: target,
+      shaft: [streetEnd, target],
+    );
+  }
+}
 
 class LiveOrderMap extends StatefulWidget {
   const LiveOrderMap({
@@ -61,11 +98,11 @@ class _LiveOrderMapState extends State<LiveOrderMap>
 
   late final AnimationController _riderAnimController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 850),
+    duration: const Duration(milliseconds: 1950),
   );
   late final CurvedAnimation _riderAnim = CurvedAnimation(
     parent: _riderAnimController,
-    curve: Curves.easeOutCubic,
+    curve: Curves.linear,
   );
 
   late final AnimationController _pulseController = AnimationController(
@@ -631,6 +668,52 @@ class _LiveOrderMapState extends State<LiveOrderMap>
             width: const Expression.literal(4.8),
           ),
         );
+
+        final targetPin = (_status == 'rider_assigned' && rider != null)
+            ? _store
+            : _destination;
+        if (targetPin != null) {
+          final approach = LastMileApproach.build(
+            streetEnd: activePath.last,
+            target: targetPin,
+          );
+          if (approach != null) {
+            final shaftFeature = [
+              Feature(geometry: LineString.from(approach.shaft)),
+            ];
+            layers.add(
+              PolylineLayer(
+                id: 'delivery-route-approach-casing',
+                polylines: shaftFeature,
+                color: const Expression.literal(Color(0xFFFFFFFF)),
+                width: const Expression.literal(6.2),
+                dashArray: const Expression.literal([1.3, 1.3]),
+              ),
+            );
+            layers.add(
+              PolylineLayer(
+                id: 'delivery-route-approach',
+                polylines: shaftFeature,
+                color: Expression.literal(routeColor),
+                width: const Expression.literal(3.6),
+                dashArray: const Expression.literal([1.3, 1.3]),
+              ),
+            );
+            layers.add(
+              CircleLayer(
+                id: 'delivery-route-approach-dots',
+                points: [
+                  Feature(geometry: Point(approach.streetEnd)),
+                  Feature(geometry: Point(approach.target)),
+                ],
+                radius: const Expression.literal(4.4),
+                color: Expression.literal(routeColor),
+                strokeColor: const Expression.literal(Color(0xFFFFFFFF)),
+                strokeWidth: const Expression.literal(1.8),
+              ),
+            );
+          }
+        }
       }
       return layers;
     }

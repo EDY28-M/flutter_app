@@ -24,4 +24,54 @@ void main() {
     expect(summary.count, 0);
     expect(summary.maxDiscount, 0);
   });
+
+  test('store offers prefer server totals and fall back to the sample', () {
+    final fromServer = HomeStoreOffers.resolve(
+      summary: [
+        {
+          'store_id': 's1',
+          'store_name': 'A',
+          'offer_count': 45,
+          'max_discount': 46,
+        },
+        {
+          'store_id': 's2',
+          'store_name': 'B',
+          'offer_count': 0,
+          'max_discount': 0,
+        },
+      ],
+      offers: [
+        {
+          'store_id': 's9',
+          'price': 10,
+          'is_on_offer': true,
+          'offer_price_amount': 5,
+        },
+      ],
+    );
+    expect(fromServer.map((s) => s.storeId), ['s1']);
+    final total = HomeOffersSummary.fromStores(fromServer);
+    expect((total.count, total.maxDiscount), (45, 46));
+
+    final fallback = HomeStoreOffers.resolve(
+      summary: const [],
+      offers: [
+        {
+          'store_id': 's1',
+          'price': 10,
+          'is_on_offer': true,
+          'offer_price_amount': 9,
+        },
+        {
+          'store_id': 's2',
+          'price': 10,
+          'is_on_offer': true,
+          'offer_price_amount': 5,
+        },
+        {'store_id': 's3', 'price': 10},
+      ],
+    );
+    expect(fallback.map((s) => s.storeId), ['s2', 's1']);
+  });
 }

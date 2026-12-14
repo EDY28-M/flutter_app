@@ -8,6 +8,7 @@ import '../core/fastgo_type.dart';
 import '../services/store_service.dart';
 import '../widgets/fastgo_ui.dart';
 import '../widgets/store_visuals.dart';
+import '../widgets/auth_gate.dart';
 import 'store_categories_screen.dart';
 
 /// Browse stores using the same catalog and category filters as the home page.
@@ -650,6 +651,12 @@ class StoreCard extends StatelessWidget {
                   return IconButton(
                     tooltip: saved ? 'Quitar de guardados' : 'Guardar tienda',
                     onPressed: () async {
+                      if (!requireCustomerAuth(
+                        context,
+                        reason: 'Inicia sesión para guardar tus tiendas favoritas.',
+                      )) {
+                        return;
+                      }
                       await favorites.toggle(id);
                     },
                     icon: Icon(
@@ -717,6 +724,12 @@ class StoreCard extends StatelessWidget {
                           ? 'Quitar de guardados'
                           : 'Guardar tienda',
                       onPressed: () async {
+                        if (!requireCustomerAuth(
+                          context,
+                          reason: 'Inicia sesión para guardar tus tiendas favoritas.',
+                        )) {
+                          return;
+                        }
                         await favorites.toggle(id);
                       },
                       icon: Icon(
@@ -801,6 +814,12 @@ class StoreCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: () async {
+                    if (!requireCustomerAuth(
+                      context,
+                      reason: 'Inicia sesión para guardar tus tiendas favoritas.',
+                    )) {
+                      return;
+                    }
                     await favorites.toggle(id);
                   },
                   style: TextButton.styleFrom(

@@ -13,32 +13,17 @@ class AuthWrapper extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer2<AuthProvider, RiderSessionProvider>(
       builder: (_, auth, rider, _) {
+        // The session check reads local storage and finishes in a few frames;
+        // show only the backdrop so the splash fades into it without a flash.
         if (auth.isCheckingAuth || rider.isChecking) {
-          return Scaffold(
-            body: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFEC5B13),
-                    Color(0xFF9A3412),
-                    Color(0xFF221610),
-                  ],
-                ),
-              ),
-              child: const Center(
-                child: CircularProgressIndicator(color: Colors.white),
-              ),
-            ),
-          );
+          return const SizedBox.shrink();
         }
         // The rider console takes over the whole app while a rider session
         // exists; signing out of it returns to the customer app (if any).
         if (rider.isSignedIn) {
           return const RiderHomeScreen();
         }
-        if (auth.isLoggedIn) {
+        if (auth.canBrowseCatalog) {
           return const MainShell();
         }
         return const WelcomeScreen();

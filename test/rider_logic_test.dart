@@ -336,5 +336,49 @@ void main() {
         unawaited(positions.close());
       }
     });
+
+    testWidgets(
+      'detects OS GPS disable and automatically resumes when re-enabled',
+      (tester) async {
+        final serviceStatus = StreamController<ServiceStatus>.broadcast();
+        var streamCreations = 0;
+        var positions = StreamController<Position>();
+        final tracker = RiderLocationTracker(
+          upload: (_) async {},
+          positionStream: () {
+            streamCreations++;
+            positions = StreamController<Position>();
+            return positions.stream;
+          },
+          serviceStatusStream: () => serviceStatus.stream,
+          ensurePermission: () async => RiderGpsState.live,
+        );
+
+        await tracker.start();
+        positions.add(_position(-9.29, -75.99));
+        await tester.pump();
+        expect(tracker.state.value, RiderGpsState.live);
+        expect(tracker.isRunning, isTrue);
+
+        // User turns off OS Location Services -> tracker drops stream & notifies UI.
+        serviceStatus.add(ServiceStatus.disabled);
+        await tester.pump();
+        expect(tracker.state.value, RiderGpsState.serviceDisabled);
+        expect(tracker.isRunning, isFalse);
+
+        // User turns OS Location Services back on -> tracker auto-recovers.
+        serviceStatus.add(ServiceStatus.enabled);
+        await tester.pump();
+        positions.add(_position(-9.30, -75.99));
+        await tester.pump();
+        expect(tracker.state.value, RiderGpsState.live);
+        expect(tracker.isRunning, isTrue);
+        expect(streamCreations, 2);
+
+        tracker.dispose();
+        unawaited(positions.close());
+        unawaited(serviceStatus.close());
+      },
+    );
   });
 }

@@ -7,6 +7,7 @@ import '../providers/orders_provider.dart';
 import '../providers/shell_navigation.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/cart_summary_bar.dart';
+import '../widgets/auth_gate.dart';
 import '../core/fastgo_colors.dart';
 import '../widgets/fastgo_ui.dart';
 import 'cart_screen.dart';
@@ -42,8 +43,10 @@ class _MainShellState extends State<MainShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _shellNav.goTo(NavItem.home);
-      context.read<CartProvider>().loadMyCarts();
-      context.read<FavoritesProvider>().load();
+      if (context.read<AuthProvider>().isLoggedIn) {
+        context.read<CartProvider>().loadMyCarts();
+        context.read<FavoritesProvider>().load();
+      }
     });
     _shellNav.addListener(_onTabChanged);
   }
@@ -57,12 +60,19 @@ class _MainShellState extends State<MainShell> {
   void _onTabChanged() {
     if (!mounted) return;
     _visitedTabs.add(_shellNav.current.index);
-    if (_shellNav.current == NavItem.orders) {
+    if (_shellNav.current == NavItem.orders &&
+        context.read<AuthProvider>().isLoggedIn) {
       context.read<OrdersProvider>().load(silent: true);
     }
   }
 
   void _openCart() {
+    if (!requireCustomerAuth(
+      context,
+      reason: 'Inicia sesión para ver tu carrito y confirmar tu pedido.',
+    )) {
+      return;
+    }
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
@@ -70,10 +80,10 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isLoggedIn = context.select<AuthProvider, bool>(
-      (auth) => auth.isLoggedIn,
+    final canBrowse = context.select<AuthProvider, bool>(
+      (auth) => auth.canBrowseCatalog,
     );
-    if (!isLoggedIn) return const WelcomeScreen();
+    if (!canBrowse) return const WelcomeScreen();
 
     final current = context.select<ShellNavigation, NavItem>(
       (nav) => nav.current,

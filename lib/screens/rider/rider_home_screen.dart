@@ -16,6 +16,8 @@ import '../../services/delivery_eta_calculator.dart';
 import '../../services/rider_location_tracker.dart';
 import '../../utils/rider_flow.dart';
 import '../../widgets/fastgo_ui.dart';
+import '../../widgets/auth_gate.dart';
+import '../../widgets/legal_sheets.dart';
 import '../../widgets/rider/rider_home_map.dart';
 import '../../widgets/rider/rider_search_motion.dart';
 import '../../widgets/rider/rider_type.dart';
@@ -81,6 +83,11 @@ class RiderHomeScreen extends StatelessWidget {
               ),
             ),
             const Positioned.fill(child: _BottomArea()),
+            const Positioned(
+              top: 0,
+              left: 0,
+              child: _RiderGpsPromptListener(),
+            ),
             const Positioned(
               top: 0,
               left: 0,
@@ -2218,6 +2225,42 @@ class _ProfileSheet extends StatefulWidget {
 
 class _ProfileSheetState extends State<_ProfileSheet> {
   bool _signingOut = false;
+  bool _deleting = false;
+
+  Future<void> _deleteAccount() async {
+    if (_signingOut || _deleting) return;
+    final dispatch = context.read<RiderDispatchProvider>();
+    final session = context.read<RiderSessionProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (dispatch.hasActiveDeliveries) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Completa o reasigna tus entregas en curso antes de eliminar tu cuenta.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final confirmed = await confirmDeleteAccountDialog(context);
+    if (!confirmed || !mounted) return;
+
+    setState(() => _deleting = true);
+    final navigator = Navigator.of(context);
+    try {
+      await dispatch.endShiftForSignOut();
+      await session.deleteAccount();
+      if (navigator.mounted) navigator.popUntil((r) => r.isFirst);
+    } catch (e) {
+      if (mounted) setState(() => _deleting = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    }
+  }
 
   Future<void> _signOut() async {
     final dispatch = context.read<RiderDispatchProvider>();
@@ -2321,11 +2364,167 @@ class _ProfileSheetState extends State<_ProfileSheet> {
               label: 'Cerrar sesión',
               expand: true,
               loading: _signingOut,
-              onPressed: _signingOut ? null : _signOut,
+              onPressed: _signingOut || _deleting ? null : _signOut,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                TextButton(
+                  onPressed: () => LegalSheets.showPrivacy(context),
+                  child: Text(
+                    'Privacidad',
+                    style: RiderType.text(13, color: colors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => LegalSheets.showSupport(context),
+                  child: Text(
+                    'Soporte',
+                    style: RiderType.text(13, color: colors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _signingOut || _deleting ? null : _deleteAccount,
+                  child: Text(
+                    _deleting ? 'Eliminando...' : 'Eliminar cuenta',
+                    style: RiderType.text(13, color: colors.cancelled),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Automatically prompts the rider when OS location services are off or
+/// location permission is missing, and dismisses itself as soon as GPS comes
+/// back online. Stays completely silent once GPS is active.
+class _RiderGpsPromptListener extends StatefulWidget {
+  const _RiderGpsPromptListener();
+
+  @override
+  State<_RiderGpsPromptListener> createState() =>
+      _RiderGpsPromptListenerState();
+}
+
+class _RiderGpsPromptListenerState extends State<_RiderGpsPromptListener> {
+  RiderDispatchProvider? _dispatch;
+  bool _dialogOpen = false;
+  RiderGpsState? _promptedState;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = context.read<RiderDispatchProvider>();
+    if (identical(_dispatch, next)) return;
+    _dispatch?.tracker.state.removeListener(_onGpsChanged);
+    _dispatch = next;
+    next.tracker.state.addListener(_onGpsChanged);
+    _onGpsChanged();
+  }
+
+  @override
+  void dispose() {
+    _dispatch?.tracker.state.removeListener(_onGpsChanged);
+    super.dispose();
+  }
+
+  void _onGpsChanged() {
+    final gps = _dispatch?.tracker.state.value;
+    if (gps == null) return;
+
+    if (gps != RiderGpsState.serviceDisabled && gps != RiderGpsState.denied) {
+      _promptedState = null;
+      if (_dialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+      return;
+    }
+
+    if (_dialogOpen || _promptedState == gps) return;
+    _promptedState = gps;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _dialogOpen) return;
+      final current = _dispatch?.tracker.state.value;
+      if (current != RiderGpsState.serviceDisabled &&
+          current != RiderGpsState.denied) {
+        return;
+      }
+      unawaited(_showPrompt(current!));
+    });
+  }
+
+  Future<void> _showPrompt(RiderGpsState gps) async {
+    _dialogOpen = true;
+    final c = FastGoColors.of(context);
+    final isServiceOff = gps == RiderGpsState.serviceDisabled;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: c.surfaceRaised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          icon: Icon(
+            isServiceOff ? LucideIcons.mapPinOff : LucideIcons.locateOff,
+            color: c.accent,
+            size: 32,
+          ),
+          title: Text(
+            isServiceOff ? 'Activa tu ubicación' : 'Permiso de ubicación',
+            style: RiderType.title(18, weight: FontWeight.w700, color: c.text),
+          ),
+          content: Text(
+            isServiceOff
+                ? 'Enciende el GPS del teléfono para recibir pedidos y compartir tu ruta en tiempo real.'
+                : 'FastGo necesita acceso a tu ubicación para recibir pedidos y mostrar tu ruta.',
+            textAlign: TextAlign.center,
+            style: RiderType.text(13.5, color: c.textSecondary),
+          ),
+          actionsAlignment: MainAxisAlignment.end,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(
+                'Ahora no',
+                style: RiderType.text(13.5, color: c.textSecondary),
+              ),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.accent,
+                foregroundColor: c.onAccent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                unawaited(_dispatch?.tracker.retry());
+              },
+              child: Text(
+                isServiceOff ? 'Encender GPS' : 'Habilitar ubicación',
+                style: RiderType.text(
+                  13.5,
+                  weight: FontWeight.w700,
+                  color: c.onAccent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

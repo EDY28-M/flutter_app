@@ -15,8 +15,12 @@ class AppConfig {
   /// así que hay que usar localhost directo (127.0.0.1).
   static const String apiBaseUrlLocalhost = 'http://127.0.0.1:3000';
 
-  /// Dispositivo real: IP de tu PC en la red local
-  static const String apiBaseUrlDevice = 'http://172.16.0.5:3000';
+  /// Producción por defecto para builds release sin `--dart-define`.
+  static const String apiBaseUrlProduction = 'https://api.nodara.lat';
+  static const String adminApiBaseUrlProduction = 'https://admin-api.nodara.lat';
+
+  /// Dispositivo real en desarrollo: IP de tu PC en la red local (sobrescribible con --dart-define=API_BASE_URL=...)
+  static const String apiBaseUrlDevice = 'http://192.168.1.4:3000';
 
   /// ngrok: URL pública para que cualquiera se conecte (sin estar en tu red)
   /// 1. Pon useNgrok = true
@@ -30,20 +34,24 @@ class AppConfig {
   static String get _localBaseUrl {
     if (useNgrok) return apiBaseUrlNgrok;
 
+    if (!kDebugMode) {
+      return apiBaseUrlProduction;
+    }
+
     if (kIsWeb) {
-      return kDebugMode ? apiBaseUrlLocalhost : apiBaseUrlDevice;
+      return apiBaseUrlLocalhost;
     }
 
     // Solo el emulador Android necesita el alias 10.0.2.2.
     if (defaultTargetPlatform == TargetPlatform.android) {
-      return kDebugMode ? apiBaseUrlAndroidEmulator : apiBaseUrlDevice;
+      return apiBaseUrlAndroidEmulator;
     }
 
     // iOS simulator, macOS, Windows, Linux y web comparten la red del host.
-    return kDebugMode ? apiBaseUrlLocalhost : apiBaseUrlDevice;
+    return apiBaseUrlLocalhost;
   }
 
-  /// Prioridad: ngrok > plataforma local
+  /// Prioridad: `--dart-define=API_BASE_URL` > producción (release) / local (debug).
   static String get apiBaseUrl {
     const configured = String.fromEnvironment('API_BASE_URL');
     return configured.isEmpty ? _localBaseUrl : configured;
@@ -51,10 +59,14 @@ class AppConfig {
 
   /// BackendAdminweb (rider console API + uploaded media). Override with
   /// `--dart-define=ADMIN_API_BASE_URL=...` when app_backend is tunneled
-  /// (ngrok) and the admin backend lives on another public host.
+  /// or hosted on another origin.
   static String get adminApiBaseUrl {
     const configured = String.fromEnvironment('ADMIN_API_BASE_URL');
     if (configured.isNotEmpty) return configured;
+    const configuredApi = String.fromEnvironment('API_BASE_URL');
+    if (!kDebugMode && configuredApi.isEmpty) {
+      return adminApiBaseUrlProduction;
+    }
     return _adminOrigin(Uri.parse(apiBaseUrl)).origin;
   }
 

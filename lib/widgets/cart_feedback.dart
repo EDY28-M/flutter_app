@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/cart_provider.dart';
+import 'auth_gate.dart';
 
 /// Adds a product to the cart via [CartProvider] and displays consistent
 /// SnackBar feedback for success or failure.
@@ -19,6 +20,12 @@ Future<bool> addProductToCartWithFeedback(
   String? notes,
   VoidCallback? onSuccessBeforeSnackBar,
 }) async {
+  if (!requireCustomerAuth(
+    context,
+    reason: 'Inicia sesión para agregar productos a tu carrito y hacer tu pedido.',
+  )) {
+    return false;
+  }
   final messenger = ScaffoldMessenger.of(context);
 
   try {

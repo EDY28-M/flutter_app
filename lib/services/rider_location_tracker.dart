@@ -64,7 +64,7 @@ typedef RiderFixUploader = Future<void> Function(RiderFix fix);
 
 /// Follows the device position while the rider is on shift and, when
 /// [sharing] is on (an active delivery), uploads it at most once per
-/// [minUploadInterval] — the backend rejects bursts under 3 s and caps 30/min.
+/// [minUploadInterval] — the backend rejects bursts under 1.5 s and caps 45/min.
 /// A heartbeat re-sends the last fix so a rider waiting at a store doesn't
 /// vanish from the customer's map (which drops samples older than 2 min).
 ///
@@ -74,17 +74,20 @@ class RiderLocationTracker {
   RiderLocationTracker({
     required RiderFixUploader upload,
     Stream<Position> Function()? positionStream,
+    Stream<ServiceStatus> Function()? serviceStatusStream,
     Future<RiderGpsState> Function()? ensurePermission,
-    this.minUploadInterval = const Duration(seconds: 5),
-    this.heartbeatInterval = const Duration(seconds: 25),
+    this.minUploadInterval = const Duration(seconds: 2),
+    this.heartbeatInterval = const Duration(seconds: 12),
     DateTime Function()? clock,
   }) : _upload = upload,
        _positionStream = positionStream ?? _devicePositions,
+       _serviceStatusStream = serviceStatusStream ?? _deviceServiceStatus,
        _ensurePermission = ensurePermission ?? _requestDevicePermission,
        _clock = clock ?? DateTime.now;
 
   final RiderFixUploader _upload;
   final Stream<Position> Function() _positionStream;
+  final Stream<ServiceStatus> Function() _serviceStatusStream;
   final Future<RiderGpsState> Function() _ensurePermission;
   final DateTime Function() _clock;
   final Duration minUploadInterval;
@@ -94,6 +97,7 @@ class RiderLocationTracker {
   final ValueNotifier<RiderGpsState> state = ValueNotifier(RiderGpsState.off);
 
   StreamSubscription<Position>? _subscription;
+  StreamSubscription<ServiceStatus>? _serviceStatusSub;
   Timer? _uploadTimer;
   Timer? _heartbeat;
   RiderFix? _pending;
@@ -121,8 +125,11 @@ class RiderLocationTracker {
     }
   }
 
-  /// Starts following the device. Safe to call repeatedly.
+  /// Starts following the device and watches OS location-service toggles so
+  /// turning GPS off/on in system settings is reflected immediately. Safe to
+  /// call repeatedly.
   Future<void> start() async {
+    _watchServiceStatus();
     if (_subscription != null) return;
     final generation = ++_generation;
     state.value = RiderGpsState.searching;
@@ -135,11 +142,44 @@ class RiderLocationTracker {
     _subscription = _positionStream().listen(
       (position) => _onFix(RiderFix.fromPosition(position)),
       onError: (Object error) {
-        state.value = error is LocationServiceDisabledException
-            ? RiderGpsState.serviceDisabled
-            : RiderGpsState.searching;
+        if (error is LocationServiceDisabledException) {
+          unawaited(_subscription?.cancel());
+          _subscription = null;
+          state.value = RiderGpsState.serviceDisabled;
+        } else {
+          state.value = RiderGpsState.searching;
+        }
       },
     );
+  }
+
+  /// Re-checks location service & permission when the app returns to foreground.
+  /// If GPS is already running, stays silent without prompting again.
+  Future<void> ensureActive() async {
+    if (_subscription != null) return;
+    await start();
+  }
+
+  void _watchServiceStatus() {
+    if (_serviceStatusSub != null) return;
+    try {
+      _serviceStatusSub = _serviceStatusStream().listen(
+        (status) {
+          if (status == ServiceStatus.disabled) {
+            unawaited(_subscription?.cancel());
+            _subscription = null;
+            state.value = RiderGpsState.serviceDisabled;
+          } else if (status == ServiceStatus.enabled) {
+            unawaited(start());
+          }
+        },
+        onError: (_) {
+          // Some platforms/tests do not emit service status events.
+        },
+      );
+    } catch (_) {
+      // Ignore on unsupported platforms/test harnesses.
+    }
   }
 
   /// Asks again after a denial, sending the rider to system settings when the
@@ -161,6 +201,8 @@ class RiderLocationTracker {
     _generation++;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    unawaited(_serviceStatusSub?.cancel());
+    _serviceStatusSub = null;
     _sharing = false;
     _cancelUploads();
     fix.value = null;
@@ -247,24 +289,28 @@ class RiderLocationTracker {
       case TargetPlatform.android:
         settings = AndroidSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 8,
-          intervalDuration: const Duration(seconds: 3),
+          distanceFilter: 3,
+          intervalDuration: const Duration(seconds: 2),
         );
       case TargetPlatform.iOS:
       case TargetPlatform.macOS:
         settings = AppleSettings(
           accuracy: LocationAccuracy.high,
           activityType: ActivityType.otherNavigation,
-          distanceFilter: 8,
+          distanceFilter: 3,
           pauseLocationUpdatesAutomatically: false,
         );
       default:
         settings = const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 8,
+          distanceFilter: 3,
         );
     }
     return Geolocator.getPositionStream(locationSettings: settings);
+  }
+
+  static Stream<ServiceStatus> _deviceServiceStatus() {
+    return Geolocator.getServiceStatusStream();
   }
 
   static Future<RiderGpsState> _requestDevicePermission() async {

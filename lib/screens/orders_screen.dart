@@ -12,6 +12,7 @@ import 'package:ticketcher/ticketcher.dart';
 import '../core/app_theme.dart';
 import '../core/fastgo_colors.dart';
 import '../core/fastgo_type.dart';
+import '../providers/auth_provider.dart';
 import '../providers/orders_provider.dart';
 import '../services/delivery_eta_calculator.dart';
 import '../services/geo_service.dart';
@@ -156,6 +157,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
     // here if nothing has been loaded yet.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      bool isLoggedIn = true;
+      try {
+        isLoggedIn = context.read<AuthProvider>().isLoggedIn;
+      } on ProviderNotFoundException {
+        isLoggedIn = true;
+      }
+      if (!isLoggedIn) return;
       final provider = context.read<OrdersProvider>();
       if (!provider.hasLoaded) provider.load();
     });
@@ -169,12 +177,53 @@ class _OrdersScreenState extends State<OrdersScreen> {
   Widget _buildOrders(BuildContext context) {
     final padding = FastGoUi.pagePadding(context);
     final colors = FastGoColors.of(context);
+    AuthProvider? auth;
+    try {
+      auth = context.watch<AuthProvider>();
+    } on ProviderNotFoundException {
+      auth = null;
+    }
+    final isGuest = auth != null && !auth.isLoggedIn;
 
     return Scaffold(
       backgroundColor: colors.surface,
       body: SafeArea(
         bottom: false,
-        child: Column(
+        child: isGuest
+            ? Padding(
+                padding: EdgeInsets.fromLTRB(padding.left, 20, padding.right, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FastGoPageTitle('Pedidos', size: 28),
+                    const Spacer(),
+                    Icon(
+                      LucideIcons.receiptText,
+                      size: 46,
+                      color: colors.accentText,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Inicia sesión para ver tus pedidos',
+                      textAlign: TextAlign.center,
+                      style: FastGoType.shopDisplay(22, color: colors.text),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Aquí podrás seguir tus entregas en vivo y revisar tu historial de compras.',
+                      textAlign: TextAlign.center,
+                      style: FastGoType.text(14, color: colors.textSecondary),
+                    ),
+                    const SizedBox(height: 22),
+                    FastGoPrimaryButton(
+                      label: 'Iniciar sesión',
+                      onPressed: () => auth!.exitGuestMode(),
+                    ),
+                    const Spacer(),
+                  ],
+                ),
+              )
+            : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (Navigator.canPop(context))
@@ -1714,8 +1763,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     TicketStamp? stamp,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final paperColor = isDark ? colors.surfaceRaised : const Color(0xFFFFFCF8);
-    final borderColor = isDark ? colors.line : const Color(0xFFE7DACB);
+    final paperColor = colors.surfaceRaised;
+    final borderColor = colors.line;
     final dashColor = isDark ? colors.lineStrong : const Color(0xFFD4C4B4);
 
     return TicketcherDecoration(
@@ -1827,17 +1876,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final colors = FastGoColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = AppMotion.reduceMotion(context);
-    final parchmentBg = isDark ? colors.background : const Color(0xFFF2EAE0);
+    final parchmentBg = colors.background;
     final spotlightGradient = isDark
         ? const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [Color(0xFF332018), Color(0xFF2A1A12)],
           )
-        : const LinearGradient(
+        : LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFFFF6EB), Color(0xFFFFFCF8)],
+            colors: [colors.surface, colors.surfaceRaised],
           );
 
     final o = _order!;
@@ -2022,10 +2071,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       final activeCard = Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: isDark ? colors.surfaceRaised : const Color(0xFFFFFCF8),
+          color: colors.surfaceRaised,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: isDark ? colors.line : const Color(0xFFE7DACB),
+            color: colors.line,
           ),
         ),
         child: Column(

@@ -6,6 +6,7 @@ import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
 import '../services/auth_service.dart';
 import '../widgets/fastgo_ui.dart';
+import '../widgets/legal_sheets.dart';
 
 class _Colors {
   static const peach = Color(0xFFFFE5D1);
@@ -484,16 +485,9 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   }
 
   Widget _buildFooter() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Text(
-        'Al continuar, aceptas nuestros Términos y Condiciones y nuestra Política de Privacidad.',
-        textAlign: TextAlign.center,
-        style: FastGoType.publicSans(
-          color: const Color(0xFF655A54),
-          fontSize: 12,
-        ),
-      ),
+    return const Padding(
+      padding: EdgeInsets.all(32),
+      child: LegalLinksText(),
     );
   }
 }

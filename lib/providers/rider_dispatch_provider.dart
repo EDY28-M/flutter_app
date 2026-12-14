@@ -88,7 +88,13 @@ class RiderDispatchProvider extends ChangeNotifier {
     _subscriptions
       ..add(_socket.orderStatusChanges.listen((_) => _onRemoteChange()))
       ..add(_socket.onReconnected.listen((_) => _onRemoteChange()));
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(refresh()));
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        unawaited(tracker.ensureActive());
+        unawaited(refresh());
+      },
+    );
+    unawaited(tracker.start());
     unawaited(_socket.connect());
     unawaited(refresh());
   }
@@ -190,8 +196,9 @@ class RiderDispatchProvider extends ChangeNotifier {
   void _syncShiftSideEffects() {
     final profile = _profile;
     if (profile == null) return;
+    // Keep rider GPS warm while signed in; never disable it when pausing shift.
+    unawaited(tracker.start());
     if (profile.isOnline) {
-      unawaited(tracker.start());
       tracker.sharing = _active.isNotEmpty;
       _safetyPoll ??= Timer.periodic(
         _safetyPollInterval,
@@ -206,7 +213,7 @@ class RiderDispatchProvider extends ChangeNotifier {
     } else {
       _safetyPoll?.cancel();
       _safetyPoll = null;
-      tracker.stop();
+      tracker.sharing = false;
     }
   }
 

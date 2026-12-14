@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/legal_sheets.dart';
 import 'phone_login_screen.dart';
 import 'email_login_screen.dart';
 
@@ -42,23 +45,21 @@ class WelcomeScreen extends StatelessWidget {
                       constraints: BoxConstraints(
                         minHeight: constraints.maxHeight,
                       ),
-                      child: IntrinsicHeight(
-                        child: Column(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 24),
-                              child: _buildLogo(),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: _buildLogo(),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: 24,
+                              bottom: 8,
                             ),
-                            const Spacer(),
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: 24,
-                                bottom: 8,
-                              ),
-                              child: _buildContent(context),
-                            ),
-                          ],
-                        ),
+                            child: _buildContent(context),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -224,30 +225,26 @@ class WelcomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             _buildAuthButtons(context),
-            const SizedBox(height: 20),
-            Text(
-              'Al continuar, aceptas nuestros Términos y Condiciones y Política de Privacidad.',
-              textAlign: TextAlign.center,
-              style: FastGoType.publicSans(
-                color: const Color(0xFF655A54),
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextButton.icon(
-              // Riders share the email login; their role opens the console.
-              onPressed: () => _navigateToEmailLogin(context),
-              style: TextButton.styleFrom(
-                foregroundColor: _AppColors.ink,
-                minimumSize: const Size(44, 44),
-              ),
-              icon: const Icon(Icons.two_wheeler_rounded, size: 20),
-              label: Text(
-                '¿Eres repartidor? Ingresa con tu correo',
-                style: FastGoType.publicSans(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: _AppColors.ink,
+            const SizedBox(height: 16),
+            const LegalLinksText(),
+            const SizedBox(height: 10),
+            Selector<AuthProvider, bool>(
+              selector: (_, auth) => auth.isLoading,
+              builder: (context, isLoading, _) => TextButton.icon(
+                // Riders share the email login; their role opens the console.
+                onPressed: isLoading ? null : () => _navigateToEmailLogin(context),
+                style: TextButton.styleFrom(
+                  foregroundColor: _AppColors.ink,
+                  minimumSize: const Size(44, 44),
+                ),
+                icon: const Icon(Icons.two_wheeler_rounded, size: 20),
+                label: Text(
+                  '¿Eres repartidor? Ingresa con tu correo',
+                  style: FastGoType.publicSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: _AppColors.ink,
+                  ),
                 ),
               ),
             ),
@@ -292,6 +289,19 @@ class WelcomeScreen extends StatelessWidget {
                 ),
               ),
             ],
+            if (!kIsWeb &&
+                (defaultTargetPlatform == TargetPlatform.iOS ||
+                    defaultTargetPlatform == TargetPlatform.macOS)) ...[
+              SignInWithAppleButton(
+                onPressed: authState.isLoading
+                    ? null
+                    : () => _handleAppleSignIn(context),
+                text: 'Continúa con Apple',
+                height: 52,
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+              ),
+              const SizedBox(height: 12),
+            ],
             _AuthButton(
               label: 'Continúa con Google',
               leading: _GoogleLogo(),
@@ -330,10 +340,26 @@ class WelcomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _AuthButton(
+              label: 'Explorar tiendas sin cuenta',
+              leading: const Icon(
+                Icons.explore_outlined,
+                size: 22,
+                color: _AppColors.accent,
+              ),
+              backgroundColor: const Color(0xFFFFFCF9),
+              textColor: _AppColors.accent,
+              border: Border.all(color: const Color(0xFFE8DED5)),
+              elevation: 0,
+              onPressed: authState.isLoading
+                  ? null
+                  : () => context.read<AuthProvider>().enterGuestMode(),
+            ),
+            const SizedBox(height: 12),
+            _AuthButton(
               label: 'Otros métodos de ingreso',
               leading: null,
               backgroundColor: const Color(0xFFFFFCF9),
-              textColor: _AppColors.accent,
+              textColor: _AppColors.ink,
               border: Border.all(color: const Color(0xFFE8DED5)),
               elevation: 0,
               onPressed: authState.isLoading
@@ -354,6 +380,10 @@ class WelcomeScreen extends StatelessWidget {
   Future<void> _handleGoogleSignIn(BuildContext context) async {
     // AuthWrapper reacts to AuthProvider.isLoggedIn and swaps to MainShell.
     await context.read<AuthProvider>().signInWithGoogle();
+  }
+
+  Future<void> _handleAppleSignIn(BuildContext context) async {
+    await context.read<AuthProvider>().signInWithApple();
   }
 
   void _navigateToPhoneLogin(BuildContext context) {

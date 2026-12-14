@@ -256,6 +256,21 @@ class StoreService {
     });
   }
 
+  /// Real offer totals per store (`store_id`, `store_name`, `offer_count`,
+  /// `max_discount`), deepest discount first.
+  static Future<List<Map<String, dynamic>>> getOffersSummary({
+    bool forceRefresh = false,
+  }) {
+    return _cachedList('offers_summary', forceRefresh: forceRefresh, () async {
+      final res = await ApiClient.get('/api/stores/offers/summary');
+      return _parseListResponse(
+        res.body,
+        res.statusCode,
+        'No se pudieron cargar las ofertas',
+      );
+    });
+  }
+
   static List<Map<String, dynamic>>? peekSearchCache(
     String query, {
     int limit = 30,

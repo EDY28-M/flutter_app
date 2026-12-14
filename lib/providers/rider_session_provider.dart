@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../config/app_config.dart';
 import '../core/app_navigator.dart';
 import '../services/api_session.dart';
 import '../services/rider_api.dart';
@@ -19,7 +19,7 @@ class RiderSessionProvider extends ChangeNotifier {
     unawaited(_restore());
   }
 
-  static const _storage = FlutterSecureStorage();
+  static const _storage = ApiSession.secureStorage;
   static const _keyUser = 'rider_user';
 
   ApiSession get _session => ApiSession.rider;
@@ -81,6 +81,25 @@ class RiderSessionProvider extends ChangeNotifier {
     // A refresh token that dies during logout is not an expiry to announce.
     _isSignedIn = false;
     await RiderApi.logout();
+    await _clearLocal();
+    notifyListeners();
+  }
+
+  Future<void> deleteAccount() async {
+    final response = await _session.delete(
+      '/api/users/me',
+      useAuth: true,
+      baseUrl: AppConfig.apiBaseUrl,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        ApiSession.extractErrorMessage(
+          response.body,
+          'No se pudo eliminar tu cuenta. Intenta de nuevo.',
+        ),
+      );
+    }
+    _isSignedIn = false;
     await _clearLocal();
     notifyListeners();
   }

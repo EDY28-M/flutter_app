@@ -1,5 +1,5 @@
 name: flutter_application
-description: "A new Flutter project."
+description: "FastGo delivery and local commerce app."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -54,6 +54,8 @@ dependencies:
   ticketcher: ^2.4.0
   flutter_animate: ^4.5.2
   lucide_icons_flutter: ^4.0.5
+  web_socket: ^1.0.1
+  sign_in_with_apple: ^8.2.0
 
 dev_dependencies:
   flutter_test:
@@ -68,7 +70,11 @@ dev_dependencies:
 
 flutter_launcher_icons:
   android: true
+  ios: true
+  remove_alpha_ios: true
   image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#B83B0E"
+  adaptive_icon_foreground: "assets/icon/icon.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
+import 'package:web_socket/web_socket.dart' show WebSocketConnectionClosed;
 
 import '../config/app_config.dart';
 import 'api_session.dart';
@@ -143,55 +144,67 @@ class SocketService {
         options.setExtraHeaders({'ngrok-skip-browser-warning': 'true'});
       }
 
-      final socket = socket_io.io(origin, options.build());
-      _socket = socket;
+      // socket_io_client 3.1.6 closes an already-closed websocket without
+      // awaiting it when the server goes away (e.g. API restart). The socket
+      // and its timers live in this zone, so that one known error is dropped
+      // here; anything else still reaches the app's uncaught-error handler.
+      runZonedGuarded(
+        () {
+          final socket = socket_io.io(origin, options.build());
+          _socket = socket;
 
-      socket.onConnect((_) {
-        if (!identical(_socket, socket)) return;
-        // EventsGateway authenticates post-handshake and disconnects on invalid
-        // JWTs; only reset the retry budget once the connection stays stable.
-        _cancelAuthResetTimer();
-        _authResetTimer = Timer(_authResetStabilityDelay, () {
-          if (identical(_socket, socket) && socket.connected) {
-            _authRefreshAttempts = 0;
-          }
-        });
-        if (_hasConnectedOnce) {
-          _reconnectedController.add(null);
-        }
-        _hasConnectedOnce = true;
-      });
+          socket.onConnect((_) {
+            if (!identical(_socket, socket)) return;
+            // EventsGateway authenticates post-handshake and disconnects on invalid
+            // JWTs; only reset the retry budget once the connection stays stable.
+            _cancelAuthResetTimer();
+            _authResetTimer = Timer(_authResetStabilityDelay, () {
+              if (identical(_socket, socket) && socket.connected) {
+                _authRefreshAttempts = 0;
+              }
+            });
+            if (_hasConnectedOnce) {
+              _reconnectedController.add(null);
+            }
+            _hasConnectedOnce = true;
+          });
 
-      socket.on('order_status_changed', (data) {
-        final payload = _asStringKeyedMap(data);
-        if (payload != null) _orderStatusController.add(payload);
-      });
+          socket.on('order_status_changed', (data) {
+            final payload = _asStringKeyedMap(data);
+            if (payload != null) _orderStatusController.add(payload);
+          });
 
-      socket.on('rider_location_updated', (data) {
-        final payload = _asStringKeyedMap(data);
-        if (payload != null) _riderLocationController.add(payload);
-      });
+          socket.on('rider_location_updated', (data) {
+            final payload = _asStringKeyedMap(data);
+            if (payload != null) _riderLocationController.add(payload);
+          });
 
-      socket.onConnectError((error) {
-        debugPrint('SocketService: connect_error -> $error');
-        if (_isAuthError(error) && identical(_socket, socket)) {
-          unawaited(_refreshAndReconnect(socket, generation));
-        }
-      });
+          socket.onConnectError((error) {
+            debugPrint('SocketService: connect_error -> $error');
+            if (_isAuthError(error) && identical(_socket, socket)) {
+              unawaited(_refreshAndReconnect(socket, generation));
+            }
+          });
 
-      socket.onDisconnect((reason) {
-        debugPrint('SocketService: disconnected ($reason)');
-        if (!identical(_socket, socket)) return;
-        _cancelAuthResetTimer();
-        // The server kicked us (e.g. rejected/expired token). Drop the dead
-        // socket and try refreshing the token before rebuilding it, rather than
-        // looping forever with a stale JWT.
-        if (reason == 'io server disconnect') {
-          unawaited(_refreshAndReconnect(socket, generation));
-        }
-      });
+          socket.onDisconnect((reason) {
+            debugPrint('SocketService: disconnected ($reason)');
+            if (!identical(_socket, socket)) return;
+            _cancelAuthResetTimer();
+            // The server kicked us (e.g. rejected/expired token). Drop the dead
+            // socket and try refreshing the token before rebuilding it, rather than
+            // looping forever with a stale JWT.
+            if (reason == 'io server disconnect') {
+              unawaited(_refreshAndReconnect(socket, generation));
+            }
+          });
 
-      socket.connect();
+          socket.connect();
+        },
+        (error, stack) {
+          if (error is WebSocketConnectionClosed) return;
+          Zone.current.handleUncaughtError(error, stack);
+        },
+      );
     } finally {
       if (generation == _generation) _connecting = false;
     }

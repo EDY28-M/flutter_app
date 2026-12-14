@@ -50,8 +50,21 @@ class ApiSession {
   static String _appBackendRefreshUrl() =>
       '${AppConfig.apiBaseUrl}/api/auth/refresh';
 
+  /// Shared encrypted storage across customer and rider sessions.
+  ///
+  /// Uses `first_unlock` on iOS Keychain so sessions survive app updates and
+  /// remain readable after unlock, and `encryptedSharedPreferences` on Android
+  /// so sessions survive APK upgrades with the same signing key.
+  static const FlutterSecureStorage secureStorage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.first_unlock,
+    ),
+    aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
+    ),
+  );
+
   static final http.Client _http = http.Client();
-  static const FlutterSecureStorage _storage = FlutterSecureStorage();
   static const Duration _timeout = Duration(seconds: 15);
 
   final String Function() _baseUrl;
@@ -82,8 +95,8 @@ class ApiSession {
   /// Loads persisted tokens once. Returns whether an access token exists.
   Future<bool> restore() async {
     if (!_loaded) {
-      _accessToken ??= await _storage.read(key: _keyAccessToken);
-      _refreshToken ??= await _storage.read(key: _keyRefreshToken);
+      _accessToken ??= await secureStorage.read(key: _keyAccessToken);
+      _refreshToken ??= await secureStorage.read(key: _keyRefreshToken);
       _loaded = true;
     }
     return hasAccessToken;
@@ -94,9 +107,9 @@ class ApiSession {
     _accessToken = access;
     _refreshToken = refresh ?? _refreshToken;
     _loaded = true;
-    await _storage.write(key: _keyAccessToken, value: access);
+    await secureStorage.write(key: _keyAccessToken, value: access);
     if (refresh != null) {
-      await _storage.write(key: _keyRefreshToken, value: refresh);
+      await secureStorage.write(key: _keyRefreshToken, value: refresh);
     }
   }
 
@@ -106,8 +119,8 @@ class ApiSession {
     _refreshToken = null;
     _loaded = true;
     try {
-      await _storage.delete(key: _keyAccessToken);
-      await _storage.delete(key: _keyRefreshToken);
+      await secureStorage.delete(key: _keyAccessToken);
+      await secureStorage.delete(key: _keyRefreshToken);
     } catch (_) {}
   }
 

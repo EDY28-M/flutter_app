@@ -12,6 +12,7 @@ import '../services/search_index_service.dart';
 import '../services/store_service.dart';
 import '../widgets/discount_badge.dart';
 import '../widgets/fastgo_ui.dart';
+import '../widgets/offer_posters.dart';
 import '../widgets/product_detail_sheet.dart';
 import 'addresses_screen.dart';
 import 'saved_stores_screen.dart';
@@ -20,6 +21,7 @@ import 'product_search_screen.dart';
 import 'store_catalog_screen.dart';
 import 'store_categories_screen.dart';
 import 'stores_list_screen.dart';
+import '../widgets/auth_gate.dart';
 import '../core/fastgo_type.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -94,8 +96,11 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _popularProducts = [];
   List<Map<String, dynamic>> _stores = [];
   List<_StoreGroup> _cachedStoreGroups = const [];
+  List<Map<String, dynamic>> _offers = const [];
+  List<HomeStoreOffers> _offerStores = const [];
   HomeOffersSummary _offersSummary = HomeOffersSummary.none;
   Map<String, dynamic>? _address;
+  bool _addressResolved = false;
   bool _loading = true;
   String? _error;
   int _addressRequest = 0;
@@ -116,12 +121,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refreshAddress() async {
     final request = ++_addressRequest;
+    bool isLoggedIn = true;
+    try {
+      isLoggedIn = context.read<AuthProvider>().isLoggedIn;
+    } on ProviderNotFoundException {
+      isLoggedIn = true;
+    }
+    if (!isLoggedIn) {
+      if (mounted && request == _addressRequest) {
+        setState(() => _addressResolved = true);
+      }
+      return;
+    }
     try {
       final value = await AddressService.getDefaultAddress();
       if (mounted && request == _addressRequest) {
-        setState(() => _address = value);
+        setState(() {
+          _address = value;
+          _addressResolved = true;
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted && request == _addressRequest) {
+        setState(() => _addressResolved = true);
+      }
+    }
   }
 
   Future<void> _load({bool forceRefresh = false}) async {
@@ -145,6 +169,13 @@ class _HomeScreenState extends State<HomeScreen> {
           forceRefresh: forceRefresh,
         ),
         StoreService.getPopularStores(forceRefresh: forceRefresh),
+        // Posters are extra: an offers failure must not hide the catalog.
+        StoreService.getOffers(
+          forceRefresh: forceRefresh,
+        ).catchError((_) => <Map<String, dynamic>>[]),
+        StoreService.getOffersSummary(
+          forceRefresh: forceRefresh,
+        ).catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final allDirectory =
@@ -169,9 +200,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _categories = result[0];
         _popularProducts = nextPopularProducts;
         _cachedStoreGroups = nextStoreGroups;
-        _offersSummary = allDirectory
-            ? HomeOffersSummary.none
-            : HomeOffersSummary.fromProducts(nextPopularProducts);
+        _offers = allDirectory ? const [] : result[3];
+        _offerStores = allDirectory
+            ? const []
+            : HomeStoreOffers.resolve(summary: result[4], offers: _offers);
+        _offersSummary = HomeOffersSummary.fromStores(_offerStores);
         _stores = result[2];
         _loading = false;
       });
@@ -222,7 +255,119 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
+  /// One poster for every offer, then one per store that has offers,
+  /// deepest discount first. Figures come from [_offerStores]; [_offers]
+  /// only supplies photos and branches.
+  List<OfferPoster> _buildPosters() {
+    const storeTints = [
+      Color(0xFF1F3A2E),
+      Color(0xFF2A2452),
+      Color(0xFF241B17),
+    ];
+    String? photoOf(Iterable<Map<String, dynamic>> items) => items
+        .map((p) => p['image_url']?.toString() ?? '')
+        .firstWhere((url) => url.isNotEmpty, orElse: () => '')
+        .nullIfEmpty;
+    final stores = _offerStores;
+
+    return [
+      OfferPoster(
+        eyebrow: 'Ofertas de hoy',
+        title: 'Date un gusto, pagando menos.',
+        subtitle:
+            '${_offersSummary.count} productos con descuento en ${stores.length} ${stores.length == 1 ? 'tienda' : 'tiendas'}',
+        maxDiscount: _offersSummary.maxDiscount,
+        cta: 'Ver ofertas',
+        imageUrl: photoOf(
+          [..._offers]..sort(
+            (a, b) => ProductPricing.fromProduct(b).discountPercent.compareTo(
+              ProductPricing.fromProduct(a).discountPercent,
+            ),
+          ),
+        ),
+        tint: const Color(0xFF8A2A0B),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const OffersScreen()),
+        ),
+      ),
+      // A short carousel: the deepest discounts, not every store.
+      for (final (i, offerStore) in stores.take(5).indexed)
+        _storePoster(
+          offerStore,
+          storeTints[i % storeTints.length],
+          photoOf(
+            _offers.where(
+              (o) => o['store_id']?.toString() == offerStore.storeId,
+            ),
+          ),
+        ),
+    ];
+  }
+
+  OfferPoster _storePoster(
+    HomeStoreOffers offerStore,
+    Color tint,
+    String? productPhoto,
+  ) {
+    final storeId = offerStore.storeId;
+    final store = _stores
+        .where((s) => s['id']?.toString() == storeId)
+        .firstOrNull;
+    final first =
+        _offers
+            .where((o) => o['store_id']?.toString() == storeId)
+            .firstOrNull ??
+        const <String, dynamic>{};
+    final name = (store?['name'] ?? offerStore.storeName).toString();
+    final branchId =
+        (first['branch_id'] ?? store?['branch_id'])?.toString() ?? '';
+    final category =
+        (first['category_name'] ??
+                (store?['category'] as Map?)?['name'] ??
+                'Ofertas')
+            .toString();
+    final cover = store?['cover_image_url']?.toString().nullIfEmpty;
+    return OfferPoster(
+      eyebrow: category,
+      title: name,
+      subtitle: offerStore.count == 1
+          ? '1 producto en oferta'
+          : '${offerStore.count} productos en oferta',
+      maxDiscount: offerStore.maxDiscount,
+      cta: 'Ver tienda',
+      imageUrl: cover ?? productPhoto,
+      tint: tint,
+      onTap: () {
+        if (branchId.isEmpty) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const OffersScreen()),
+          );
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StoreCatalogScreen(
+              storeId: storeId,
+              branchId: branchId,
+              storeName: name,
+              store: store,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _openAddresses() async {
+    if (!requireCustomerAuth(
+      context,
+      reason: 'Inicia sesión para guardar y elegir tus direcciones de entrega.',
+    )) {
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const AddressesScreen()),
@@ -261,6 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: _HomeHeader(
                     firstName: firstName,
                     address: _address,
+                    addressResolved: _addressResolved,
                     onChangeAddress: _openAddresses,
                   ),
                 ),
@@ -281,6 +427,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 )
               else ...[
+                if (_offersSummary.count > 0)
+                  SliverPadding(
+                    padding: const EdgeInsets.only(top: 16, bottom: 22),
+                    sliver: SliverToBoxAdapter(
+                      child: OfferPosterCarousel(posters: _buildPosters()),
+                    ),
+                  ),
                 if (_categories.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _CategoryRail(categories: _categories),
@@ -368,33 +521,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       itemCount: math.min(_popularProducts.length, 20),
                       itemBuilder: (_, index) =>
                           _ProductCard(product: _popularProducts[index]),
-                    ),
-                  ),
-                if (_offersSummary.count > 0)
-                  SliverPadding(
-                    padding: pad.copyWith(top: 18),
-                    sliver: SliverToBoxAdapter(
-                      child: FastGoRise(
-                        index: 3,
-                        child: _PromoCard(
-                          summary: _offersSummary,
-                          photo: _popularProducts
-                              .where(
-                                (p) =>
-                                    ProductPricing.fromProduct(p).hasOffer &&
-                                    (p['image_url']?.toString().isNotEmpty ??
-                                        false),
-                              )
-                              .firstOrNull?['image_url']
-                              ?.toString(),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const OffersScreen(),
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                 for (final group in _cachedStoreGroups) ...[
@@ -496,16 +622,20 @@ class _StoreGroup {
 class _HomeHeader extends StatelessWidget {
   final String? firstName;
   final Map<String, dynamic>? address;
+  final bool addressResolved;
   final VoidCallback onChangeAddress;
 
   const _HomeHeader({
     required this.firstName,
     required this.address,
+    required this.addressResolved,
     required this.onChangeAddress,
   });
 
   String get _addressLine {
     final a = address;
+    // Blank while loading so the prompt never flashes before the saved address.
+    if (!addressResolved) return '';
     if (a == null) return 'Elige una dirección';
     final label = (a['label'] as String?)?.trim();
     final line = (a['address_line1'] as String?)?.trim() ?? '';
@@ -822,110 +952,64 @@ class HomeOffersSummary {
     }
     return HomeOffersSummary(count: count, maxDiscount: maxDiscount);
   }
+
+  factory HomeOffersSummary.fromStores(List<HomeStoreOffers> stores) =>
+      HomeOffersSummary(
+        count: stores.fold(0, (sum, s) => sum + s.count),
+        maxDiscount: stores.fold(0, (m, s) => math.max(m, s.maxDiscount)),
+      );
 }
 
-/// Editorial campaign: product photography instead of a decorative logo.
-class _PromoCard extends StatelessWidget {
-  const _PromoCard({required this.summary, required this.onTap, this.photo});
-  final HomeOffersSummary summary;
-  final VoidCallback onTap;
-  final String? photo;
+/// Offer totals for one store, deepest discount first in lists.
+@immutable
+@visibleForTesting
+class HomeStoreOffers {
+  final String storeId;
+  final String storeName;
+  final int count;
+  final int maxDiscount;
 
-  @override
-  Widget build(BuildContext context) {
-    const ink = Color(0xFF56270F);
-    return FastGoPressable(
-      onTap: onTap,
-      semanticLabel: 'Ver ofertas: ${summary.count} productos con descuento',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: ColoredBox(
-          color: const Color(0xFFF3D7BC),
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'OFERTAS DE HOY',
-                        style: FastGoType.text(
-                          FastGoType.shopNavSize,
-                          weight: FontWeight.w700,
-                          color: ink,
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        'Date un gusto.',
-                        style: FastGoType.shopDisplay(
-                          24,
-                          color: ink,
-                          height: 1.12,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Tus favoritos por menos.',
-                        style: FastGoType.text(
-                          FastGoType.shopMetaSize,
-                          color: ink,
-                          height: 1.3,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Container(
-                            width: 25,
-                            height: 25,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF241B17),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              LucideIcons.arrowUpRight,
-                              size: 15,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Flexible(
-                            child: Text(
-                              'Descubrir ofertas',
-                              style: FastGoType.text(
-                                FastGoType.shopMetaSize,
-                                color: ink,
-                                weight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 126,
-                height: 126,
-                child: FastGoImage(
-                  url: photo,
-                  width: 126,
-                  height: 126,
-                  fallbackAsset: 'assets/photos/burger_4x3.webp',
-                  borderRadius: BorderRadius.zero,
-                  semanticLabel: 'Imagen ilustrativa de ofertas',
-                ),
-              ),
-            ],
+  const HomeStoreOffers({
+    required this.storeId,
+    required this.storeName,
+    required this.count,
+    required this.maxDiscount,
+  });
+
+  /// Uses the server totals; when that call failed, falls back to the
+  /// (capped) offers sample so posters still show.
+  static List<HomeStoreOffers> resolve({
+    required List<Map<String, dynamic>> summary,
+    required List<Map<String, dynamic>> offers,
+  }) {
+    if (summary.isNotEmpty) {
+      return [
+        for (final row in summary)
+          if ((row['store_id']?.toString() ?? '').isNotEmpty &&
+              ((row['offer_count'] as num?) ?? 0) > 0)
+            HomeStoreOffers(
+              storeId: row['store_id'].toString(),
+              storeName: row['store_name']?.toString() ?? 'Tienda',
+              count: (row['offer_count'] as num).toInt(),
+              maxDiscount: ((row['max_discount'] as num?) ?? 0).toInt(),
+            ),
+      ];
+    }
+    final byStore = <String, List<Map<String, dynamic>>>{};
+    for (final offer in offers) {
+      final id = offer['store_id']?.toString() ?? '';
+      if (id.isNotEmpty) byStore.putIfAbsent(id, () => []).add(offer);
+    }
+    return [
+      for (final MapEntry(key: id, value: items) in byStore.entries)
+        if (HomeOffersSummary.fromProducts(items) case final s when s.count > 0)
+          HomeStoreOffers(
+            storeId: id,
+            storeName: items.first['store_name']?.toString() ?? 'Tienda',
+            count: s.count,
+            maxDiscount: s.maxDiscount,
           ),
-        ),
-      ),
-    );
+    ]..sort((a, b) => b.maxDiscount.compareTo(a.maxDiscount));
   }
 }
 
@@ -1061,4 +1145,8 @@ class _ProductCard extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
 }

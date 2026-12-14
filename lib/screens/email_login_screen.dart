@@ -1,8 +1,8 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/legal_sheets.dart';
 
 class _Colors {
   static const primary = Color(0xFFFFE5D1);
@@ -27,10 +27,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
   bool _isRegister = false;
   final _nameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  late final TapGestureRecognizer _termsRecognizer = TapGestureRecognizer()
-    ..onTap = () {};
-  late final TapGestureRecognizer _privacyRecognizer = TapGestureRecognizer()
-    ..onTap = () {};
 
   @override
   void dispose() {
@@ -38,8 +34,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
     _passwordController.dispose();
     _nameController.dispose();
     _lastNameController.dispose();
-    _termsRecognizer.dispose();
-    _privacyRecognizer.dispose();
     super.dispose();
   }
 
@@ -377,29 +371,9 @@ class _EmailLoginScreenState extends State<EmailLoginScreen> {
   }
 
   Widget _buildFooter() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: RichText(
-        textAlign: TextAlign.center,
-        text: TextSpan(
-          style: FastGoType.publicSans(color: const Color(0xFF655A54), fontSize: 12),
-          children: [
-            const TextSpan(text: 'Al continuar, aceptas nuestros '),
-            TextSpan(
-              text: 'Términos y Condiciones',
-              style: FastGoType.publicSans(decoration: TextDecoration.underline),
-              recognizer: _termsRecognizer,
-            ),
-            const TextSpan(text: ' y nuestra '),
-            TextSpan(
-              text: 'Política de Privacidad',
-              style: FastGoType.publicSans(decoration: TextDecoration.underline),
-              recognizer: _privacyRecognizer,
-            ),
-            const TextSpan(text: '.'),
-          ],
-        ),
-      ),
+    return const Padding(
+      padding: EdgeInsets.all(32),
+      child: LegalLinksText(),
     );
   }
 }

@@ -15,6 +15,7 @@ import '../widgets/cart_feedback.dart';
 import '../widgets/cart_summary_bar.dart';
 import '../widgets/fastgo_ui.dart';
 import '../widgets/product_detail_sheet.dart';
+import '../widgets/auth_gate.dart';
 
 /// Store page: cover photo, logo and name, info chips, the store's product
 /// categories as text tabs and its catalog. The cart bar appears at the
@@ -451,6 +452,12 @@ class _StoreHeader extends StatelessWidget {
                           label: saved ? 'Guardada' : 'Guardar',
                           active: saved,
                           onPressed: () async {
+                            if (!requireCustomerAuth(
+                              context,
+                              reason: 'Inicia sesión para guardar tus tiendas favoritas.',
+                            )) {
+                              return;
+                            }
                             final messenger = ScaffoldMessenger.of(context);
                             final now = await favorites.toggle(storeId);
                             if (now == saved) {

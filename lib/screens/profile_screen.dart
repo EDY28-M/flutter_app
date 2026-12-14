@@ -13,9 +13,10 @@ import '../services/address_service.dart';
 import '../services/loyalty_service.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/fastgo_ui.dart';
+import '../widgets/auth_gate.dart';
+import '../widgets/legal_sheets.dart';
 import 'addresses_screen.dart';
 import 'saved_stores_screen.dart';
-import 'auth_wrapper.dart';
 
 /// Keep in sync with `version:` in pubspec.yaml.
 const _appVersion = '1.0.0';
@@ -33,19 +34,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic>? _loyalty;
   int? _addressCount;
   int _addressRequest = 0;
+  bool _signingOut = false;
+  bool _deletingAccount = false;
 
   @override
   void initState() {
     super.initState();
     AddressService.changes.addListener(_loadAddresses);
-    _refresh();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ordersProvider = context.read<OrdersProvider>();
-      if (!ordersProvider.hasLoaded && !ordersProvider.isLoading) {
-        ordersProvider.load();
-      }
-    });
+    if (_isSignedIn) {
+      _refresh();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ordersProvider = context.read<OrdersProvider>();
+        if (!ordersProvider.hasLoaded && !ordersProvider.isLoading) {
+          ordersProvider.load();
+        }
+      });
+    }
+  }
+
+  bool get _isSignedIn {
+    try {
+      return context.read<AuthProvider>().isLoggedIn;
+    } on ProviderNotFoundException {
+      return true;
+    }
   }
 
   @override
@@ -55,6 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _refresh() async {
+    if (!_isSignedIn) return;
     await Future.wait([_loadLoyalty(), _loadAddresses()]);
   }
 
@@ -88,77 +102,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout(BuildContext context) async {
+    if (_signingOut || _deletingAccount) return;
+    setState(() => _signingOut = true);
     final cart = context.read<CartProvider>();
     final favorites = context.read<FavoritesProvider>();
+    final orders = context.read<OrdersProvider>();
     final shellNav = context.read<ShellNavigation>();
-    await context.read<AuthProvider>().signOut();
-    cart.clear();
-    favorites.clear();
-    shellNav.reset();
-    if (!context.mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const AuthWrapper()),
-      (route) => false,
-    );
+    try {
+      await context.read<AuthProvider>().signOut();
+      cart.clear();
+      favorites.clear();
+      orders.clear();
+      shellNav.reset();
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
   }
 
-  void _showInfoSheet(BuildContext context, String title, String body) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: FastGoColors.of(context).surfaceRaised,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: FastGoType.shopDisplay(
-                  22,
-                  color: FastGoColors.of(context).text,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                body,
-                style: FastGoType.text(
-                  14,
-                  height: 1.5,
-                  color: FastGoColors.of(context).textSecondary,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: FastGoColors.of(context).accent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: Text(
-                    'Entendido',
-                    style: FastGoType.text(
-                      15,
-                      weight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+  Future<void> _deleteAccount(BuildContext context) async {
+    if (_signingOut || _deletingAccount) return;
+    final confirmed = await confirmDeleteAccountDialog(context);
+    if (!confirmed || !context.mounted) return;
+
+    final cart = context.read<CartProvider>();
+    final favorites = context.read<FavoritesProvider>();
+    final orders = context.read<OrdersProvider>();
+    final shellNav = context.read<ShellNavigation>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    setState(() => _deletingAccount = true);
+    try {
+      await context.read<AuthProvider>().deleteAccount();
+      cart.clear();
+      favorites.clear();
+      orders.clear();
+      shellNav.reset();
+    } catch (e) {
+      if (mounted) setState(() => _deletingAccount = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
         ),
-      ),
-    );
+      );
+    }
   }
 
   @override
@@ -174,6 +160,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _loyalty?['level_label'] ??
         _loyalty?['tier_name'] ??
         _loyalty?['level_name'];
+
+    final isLoggedIn = context.select<AuthProvider, bool>(
+      (auth) => auth.isLoggedIn,
+    );
 
     return Scaffold(
       backgroundColor: colors.surface,
@@ -194,6 +184,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
               const SizedBox(height: 22),
+              if (!isLoggedIn) ...[
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceRaised,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: colors.line),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Modo invitado',
+                        style: FastGoType.shopDisplay(20, color: colors.text),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Inicia sesión o crea tu cuenta para guardar direcciones, acumular puntos y hacer pedidos.',
+                        style: FastGoType.text(
+                          13,
+                          height: 1.45,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      FastGoPrimaryButton(
+                        label: 'Iniciar sesión o registrarse',
+                        onPressed: () =>
+                            context.read<AuthProvider>().exitGuestMode(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+              ] else ...[
               Selector<AuthProvider, Map<String, dynamic>?>(
                 selector: (_, auth) => auth.user,
                 builder: (context, user, _) {
@@ -334,65 +359,109 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
               const SizedBox(height: 20),
+              ],
               _Section(
-                title: 'Información legal',
+                title: 'Información legal y soporte',
                 rows: [
                   _Row(
                     icon: LucideIcons.fileText,
                     label: 'Términos y Condiciones',
-
-                    onTap: () => _showInfoSheet(
-                      context,
-                      'Términos y Condiciones',
-                      'Bienvenido a FastGo. Al utilizar nuestra aplicación de entregas en Tingo María, aceptas cumplir con nuestros términos de servicio. Nos comprometemos a conectar a los usuarios con los mejores comercios y repartidores locales con tarifas transparentes y tiempos de entrega estimados y precisos.',
-                    ),
+                    onTap: () => LegalSheets.showTerms(context),
                   ),
                   _Row(
                     icon: LucideIcons.shield,
                     label: 'Política de Privacidad',
-
-                    onTap: () => _showInfoSheet(
-                      context,
-                      'Política de Privacidad',
-                      'En FastGo protegemos tu privacidad y la seguridad de tus datos personales. Tu información de contacto y direcciones de entrega se utilizan exclusivamente para procesar tus pedidos y coordinar las entregas con los repartidores asignados en tu zona.',
-                    ),
+                    onTap: () => LegalSheets.showPrivacy(context),
+                  ),
+                  _Row(
+                    icon: LucideIcons.lifeBuoy,
+                    label: 'Ayuda y soporte',
+                    subtitle: LegalSheets.supportEmail,
+                    onTap: () => LegalSheets.showSupport(context),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-              Divider(height: 1, color: colors.line),
-              FastGoPressable(
-                semanticLabel: 'Cerrar sesión',
-                onTap: () => _logout(context),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  child: Row(
-                    children: [
-                      Icon(
-                        LucideIcons.logOut,
-                        size: 21,
-                        color: colors.cancelled,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          'Cerrar sesión',
-                          style: FastGoType.text(
-                            14,
-                            weight: FontWeight.w600,
-                            color: colors.cancelled,
+              if (isLoggedIn) ...[
+                const SizedBox(height: 18),
+                Divider(height: 1, color: colors.line),
+                FastGoPressable(
+                  semanticLabel: 'Cerrar sesión',
+                  onTap: () => _logout(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.logOut,
+                          size: 21,
+                          color: colors.text,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            'Cerrar sesión',
+                            style: FastGoType.text(
+                              14,
+                              weight: FontWeight.w600,
+                              color: colors.text,
+                            ),
                           ),
                         ),
-                      ),
-                      Icon(
-                        LucideIcons.chevronRight,
-                        size: 17,
-                        color: colors.cancelled,
-                      ),
-                    ],
+                        Icon(
+                          LucideIcons.chevronRight,
+                          size: 17,
+                          color: colors.textSecondary,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+                Divider(height: 1, color: colors.line),
+                FastGoPressable(
+                  semanticLabel: 'Eliminar cuenta',
+                  onTap: () => _deleteAccount(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.trash2,
+                          size: 21,
+                          color: colors.cancelled,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            _deletingAccount
+                                ? 'Eliminando cuenta...'
+                                : 'Eliminar cuenta',
+                            style: FastGoType.text(
+                              14,
+                              weight: FontWeight.w600,
+                              color: colors.cancelled,
+                            ),
+                          ),
+                        ),
+                        if (_deletingAccount)
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.cancelled,
+                            ),
+                          )
+                        else
+                          Icon(
+                            LucideIcons.chevronRight,
+                            size: 17,
+                            color: colors.cancelled,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Text(
                 'FastGo · Versión $_appVersion',
