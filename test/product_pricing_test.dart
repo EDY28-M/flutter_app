@@ -38,17 +38,20 @@ void main() {
       expect(pricing.savings, 5.0);
     });
 
-    test('falls back to base_price_amount and supports string/int offer flags', () {
-      final pricing = ProductPricing.fromProduct({
-        'base_price_amount': '40.00',
-        'is_on_offer': '1',
-        'offer_price_amount': '30.00',
-      });
+    test(
+      'falls back to base_price_amount and supports string/int offer flags',
+      () {
+        final pricing = ProductPricing.fromProduct({
+          'base_price_amount': '40.00',
+          'is_on_offer': '1',
+          'offer_price_amount': '30.00',
+        });
 
-      expect(pricing.basePrice, 40.0);
-      expect(pricing.offerPrice, 30.0);
-      expect(pricing.discountPercent, 25);
-    });
+        expect(pricing.basePrice, 40.0);
+        expect(pricing.offerPrice, 30.0);
+        expect(pricing.discountPercent, 25);
+      },
+    );
 
     test('ignores offer price when flag is false', () {
       final pricing = ProductPricing.fromProduct({

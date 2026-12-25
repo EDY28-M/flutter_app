@@ -4,10 +4,11 @@ import 'package:provider/provider.dart';
 import '../core/fastgo_colors.dart';
 import '../core/fastgo_type.dart';
 import '../providers/auth_provider.dart';
+import 'join_prompt.dart';
 
 /// Ensures a customer is authenticated before performing an account-bound
-/// action (cart, checkout, favorites, addresses). In guest mode, prompts
-/// cleanly to sign in and returns `false`.
+/// action (cart, checkout, favorites, addresses). Guests get the sign-up
+/// sheet with [reason] on top, and the call returns `false`.
 bool requireCustomerAuth(
   BuildContext context, {
   String reason =
@@ -21,27 +22,7 @@ bool requireCustomerAuth(
   }
   if (auth.isLoggedIn) return true;
 
-  showDialog<void>(
-    context: context,
-    builder: (dialogCtx) => AlertDialog(
-      title: const Text('Inicia sesión para continuar'),
-      content: Text(reason),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogCtx),
-          child: const Text('Seguir explorando'),
-        ),
-        ElevatedButton(
-          onPressed: () {
-            Navigator.pop(dialogCtx);
-            auth!.exitGuestMode();
-            Navigator.of(context).popUntil((r) => r.isFirst);
-          },
-          child: const Text('Iniciar sesión'),
-        ),
-      ],
-    ),
-  );
+  JoinPrompt.show(context, reason: reason);
   return false;
 }
 

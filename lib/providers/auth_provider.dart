@@ -21,9 +21,8 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoggedIn = false;
   bool get isLoggedIn => _isLoggedIn;
 
-  bool _isGuest = false;
-  bool get isGuest => _isGuest;
-  bool get canBrowseCatalog => _isLoggedIn || _isGuest;
+  /// Anyone without a session browses the catalog as a guest.
+  bool get isGuest => !_isLoggedIn;
 
   Map<String, dynamic>? _user;
   Map<String, dynamic>? get user => _user;
@@ -62,7 +61,6 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _checkAuth() async {
     _isLoggedIn = await AuthService.isLoggedIn;
     _user = await AuthService.user;
-    if (_isLoggedIn) _isGuest = false;
     _isCheckingAuth = false;
     notifyListeners();
 
@@ -73,19 +71,6 @@ class AuthProvider extends ChangeNotifier {
       unawaited(SocketService.instance.connect());
       unawaited(FCMService.instance.syncTokenWithBackend());
     }
-  }
-
-  void enterGuestMode() {
-    _isGuest = true;
-    _error = null;
-    notifyListeners();
-  }
-
-  void exitGuestMode() {
-    if (!_isGuest) return;
-    _isGuest = false;
-    _error = null;
-    notifyListeners();
   }
 
   /// One login for every account: app_backend's `user.role` decides whether
@@ -224,7 +209,6 @@ class AuthProvider extends ChangeNotifier {
     await FCMService.instance.unregisterFromBackend();
     await AuthService.signOut();
     _isLoggedIn = false;
-    _isGuest = false;
     _user = null;
     notifyListeners();
   }
@@ -237,7 +221,6 @@ class AuthProvider extends ChangeNotifier {
       StoreService.clearCache();
       FCMService.instance.clearLocalToken();
       _isLoggedIn = false;
-      _isGuest = false;
       _user = null;
       _isLoading = false;
       _error = null;

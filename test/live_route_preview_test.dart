@@ -52,45 +52,48 @@ void main() {
       expect(fetchCount, 1);
     });
 
-    test('evicts least-recently-used entry past 24 entries and expires TTL', () async {
-      var now = DateTime(2026, 12, 9, 12, 0, 0);
-      GeoService.debugClock = () => now;
-      var fetchCount = 0;
-      GeoService.debugRouteFetcher = (from, to) async {
-        fetchCount++;
-        return {
-          'coordinates': [
-            {'lat': from.lat, 'lng': from.lon},
-            {'lat': to.lat, 'lng': to.lon},
-          ],
-          'distance_meters': 500.0,
-          'duration_seconds': 90.0,
+    test(
+      'evicts least-recently-used entry past 24 entries and expires TTL',
+      () async {
+        var now = DateTime(2026, 12, 9, 12, 0, 0);
+        GeoService.debugClock = () => now;
+        var fetchCount = 0;
+        GeoService.debugRouteFetcher = (from, to) async {
+          fetchCount++;
+          return {
+            'coordinates': [
+              {'lat': from.lat, 'lng': from.lon},
+              {'lat': to.lat, 'lng': to.lon},
+            ],
+            'distance_meters': 500.0,
+            'duration_seconds': 90.0,
+          };
         };
-      };
 
-      Geographic pointFor(int i) =>
-          Geographic(lon: -75.9900 + i * 0.001, lat: -9.2900);
-      const dest = Geographic(lon: -75.9500, lat: -9.2800);
+        Geographic pointFor(int i) =>
+            Geographic(lon: -75.9900 + i * 0.001, lat: -9.2900);
+        const dest = Geographic(lon: -75.9500, lat: -9.2800);
 
-      for (var i = 0; i < 24; i++) {
-        await GeoService.route(pointFor(i), dest);
-      }
-      expect(fetchCount, 24);
+        for (var i = 0; i < 24; i++) {
+          await GeoService.route(pointFor(i), dest);
+        }
+        expect(fetchCount, 24);
 
-      // Touch entry 0 so entry 1 becomes least recently used.
-      await GeoService.route(pointFor(0), dest);
-      expect(fetchCount, 24);
+        // Touch entry 0 so entry 1 becomes least recently used.
+        await GeoService.route(pointFor(0), dest);
+        expect(fetchCount, 24);
 
-      // Adding a 25th distinct route evicts entry 1, keeping entry 0.
-      await GeoService.route(pointFor(24), dest);
-      expect(fetchCount, 25);
-      expect(GeoService.peekCachedRoute(pointFor(0), dest), isNotNull);
-      expect(GeoService.peekCachedRoute(pointFor(1), dest), isNull);
+        // Adding a 25th distinct route evicts entry 1, keeping entry 0.
+        await GeoService.route(pointFor(24), dest);
+        expect(fetchCount, 25);
+        expect(GeoService.peekCachedRoute(pointFor(0), dest), isNotNull);
+        expect(GeoService.peekCachedRoute(pointFor(1), dest), isNull);
 
-      // Advancing past 2-minute TTL expires cached routes.
-      now = now.add(const Duration(minutes: 2, seconds: 1));
-      expect(GeoService.peekCachedRoute(pointFor(0), dest), isNull);
-    });
+        // Advancing past 2-minute TTL expires cached routes.
+        now = now.add(const Duration(minutes: 2, seconds: 1));
+        expect(GeoService.peekCachedRoute(pointFor(0), dest), isNull);
+      },
+    );
   });
 
   group('LiveRoutePreview', () {

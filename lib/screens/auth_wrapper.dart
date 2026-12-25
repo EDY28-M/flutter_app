@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/rider_session_provider.dart';
-import 'welcome_screen.dart';
 import 'main_shell.dart';
 import 'rider/rider_home_screen.dart';
 
@@ -23,10 +22,9 @@ class AuthWrapper extends StatelessWidget {
         if (rider.isSignedIn) {
           return const RiderHomeScreen();
         }
-        if (auth.canBrowseCatalog) {
-          return const MainShell();
-        }
-        return const WelcomeScreen();
+        // Signed-out users browse as guests. Keyed by session so signing in
+        // or out rebuilds the shell and reloads account data (carts, favs).
+        return MainShell(key: ValueKey(auth.isLoggedIn));
       },
     );
   }

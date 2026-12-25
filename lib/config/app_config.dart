@@ -17,7 +17,8 @@ class AppConfig {
 
   /// Producción por defecto para builds release sin `--dart-define`.
   static const String apiBaseUrlProduction = 'https://api.nodara.lat';
-  static const String adminApiBaseUrlProduction = 'https://admin-api.nodara.lat';
+  static const String adminApiBaseUrlProduction =
+      'https://admin-api.nodara.lat';
 
   /// Dispositivo real en desarrollo: IP de tu PC en la red local (sobrescribible con --dart-define=API_BASE_URL=...)
   static const String apiBaseUrlDevice = 'http://192.168.1.4:3000';

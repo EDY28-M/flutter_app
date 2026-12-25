@@ -37,7 +37,10 @@ void main() {
       expect(FCMService.extractOrderId({}), isNull);
       expect(FCMService.extractOrderId({'order_id': ''}), isNull);
       expect(FCMService.extractOrderId({'order_id': '   '}), isNull);
-      expect(FCMService.extractOrderId({'type': 'order_status_changed'}), isNull);
+      expect(
+        FCMService.extractOrderId({'type': 'order_status_changed'}),
+        isNull,
+      );
     });
   });
 
@@ -70,20 +73,23 @@ void main() {
       expect(fcm.lastRegisteredToken, isNull);
     });
 
-    test('unregisterFromBackend is a safe no-op when no token is stored', () async {
-      var deleteCalled = false;
+    test(
+      'unregisterFromBackend is a safe no-op when no token is stored',
+      () async {
+        var deleteCalled = false;
 
-      fcm.configureForTesting(
-        ready: false,
-        deleteOverride: (path, {body, useAuth = false}) async {
-          deleteCalled = true;
-          return http.Response('{"unregistered":true}', 200);
-        },
-      );
+        fcm.configureForTesting(
+          ready: false,
+          deleteOverride: (path, {body, useAuth = false}) async {
+            deleteCalled = true;
+            return http.Response('{"unregistered":true}', 200);
+          },
+        );
 
-      await fcm.unregisterFromBackend();
-      expect(deleteCalled, isFalse);
-    });
+        await fcm.unregisterFromBackend();
+        expect(deleteCalled, isFalse);
+      },
+    );
   });
 
   group('FCMService token registration and cleanup', () {
@@ -111,11 +117,14 @@ void main() {
 
       expect(capturedPath, equals('/api/notifications/device-tokens'));
       expect(capturedUseAuth, isTrue);
-      expect(capturedBody, equals({
-        'token': 'fcm-token-android-1',
-        'platform': 'android',
-        'device_name': 'android',
-      }));
+      expect(
+        capturedBody,
+        equals({
+          'token': 'fcm-token-android-1',
+          'platform': 'android',
+          'device_name': 'android',
+        }),
+      );
       expect(fcm.lastRegisteredToken, equals('fcm-token-android-1'));
     });
 
@@ -138,40 +147,46 @@ void main() {
 
       await fcm.syncTokenWithBackend();
 
-      expect(capturedBody, equals({
-        'token': 'fcm-token-ios-1',
-        'platform': 'ios',
-        'device_name': 'ios',
-      }));
+      expect(
+        capturedBody,
+        equals({
+          'token': 'fcm-token-ios-1',
+          'platform': 'ios',
+          'device_name': 'ios',
+        }),
+      );
       expect(fcm.lastRegisteredToken, equals('fcm-token-ios-1'));
     });
 
-    test('skips token sync quietly on iOS simulator when APNs token is null', () async {
-      var getTokenCalled = false;
-      var postCalled = false;
+    test(
+      'skips token sync quietly on iOS simulator when APNs token is null',
+      () async {
+        var getTokenCalled = false;
+        var postCalled = false;
 
-      fcm.configureForTesting(
-        ready: true,
-        initialized: true,
-        platformOverride: () => 'ios',
-        requestPermissionOverride: () async => AuthorizationStatus.authorized,
-        getApnsTokenOverride: () async => null,
-        getTokenOverride: () async {
-          getTokenCalled = true;
-          return 'should-not-be-fetched';
-        },
-        postOverride: (path, {body, useAuth = false}) async {
-          postCalled = true;
-          return http.Response('{"registered":true}', 201);
-        },
-      );
+        fcm.configureForTesting(
+          ready: true,
+          initialized: true,
+          platformOverride: () => 'ios',
+          requestPermissionOverride: () async => AuthorizationStatus.authorized,
+          getApnsTokenOverride: () async => null,
+          getTokenOverride: () async {
+            getTokenCalled = true;
+            return 'should-not-be-fetched';
+          },
+          postOverride: (path, {body, useAuth = false}) async {
+            postCalled = true;
+            return http.Response('{"registered":true}', 201);
+          },
+        );
 
-      await fcm.syncTokenWithBackend();
+        await fcm.syncTokenWithBackend();
 
-      expect(getTokenCalled, isFalse);
-      expect(postCalled, isFalse);
-      expect(fcm.lastRegisteredToken, isNull);
-    });
+        expect(getTokenCalled, isFalse);
+        expect(postCalled, isFalse);
+        expect(fcm.lastRegisteredToken, isNull);
+      },
+    );
 
     test('skips token sync when notification permission is denied', () async {
       var postCalled = false;
@@ -194,83 +209,95 @@ void main() {
       expect(fcm.lastRegisteredToken, isNull);
     });
 
-    test('flushes pending order deep-link during syncTokenWithBackend', () async {
-      String? openedOrderId;
+    test(
+      'flushes pending order deep-link during syncTokenWithBackend',
+      () async {
+        String? openedOrderId;
 
-      fcm.configureForTesting(
-        ready: true,
-        initialized: true,
-        pendingOrderId: 'ord-deep-99',
-        platformOverride: () => 'android',
-        requestPermissionOverride: () async => AuthorizationStatus.denied,
-        openOrderOverride: (orderId) => openedOrderId = orderId,
-      );
+        fcm.configureForTesting(
+          ready: true,
+          initialized: true,
+          pendingOrderId: 'ord-deep-99',
+          platformOverride: () => 'android',
+          requestPermissionOverride: () async => AuthorizationStatus.denied,
+          openOrderOverride: (orderId) => openedOrderId = orderId,
+        );
 
-      await fcm.syncTokenWithBackend();
+        await fcm.syncTokenWithBackend();
 
-      expect(openedOrderId, equals('ord-deep-99'));
-      expect(fcm.pendingOrderId, isNull);
-    });
+        expect(openedOrderId, equals('ord-deep-99'));
+        expect(fcm.pendingOrderId, isNull);
+      },
+    );
 
-    test('unregisters stored device token with DELETE body and clears local state', () async {
-      String? capturedPath;
-      Map<String, dynamic>? capturedBody;
-      bool? capturedUseAuth;
+    test(
+      'unregisters stored device token with DELETE body and clears local state',
+      () async {
+        String? capturedPath;
+        Map<String, dynamic>? capturedBody;
+        bool? capturedUseAuth;
 
-      fcm.configureForTesting(
-        ready: true,
-        initialized: true,
-        lastRegisteredToken: 'fcm-token-to-remove',
-        deleteOverride: (path, {body, useAuth = false}) async {
-          capturedPath = path;
-          capturedBody = body;
-          capturedUseAuth = useAuth;
-          return http.Response('{"unregistered":true}', 200);
-        },
-      );
+        fcm.configureForTesting(
+          ready: true,
+          initialized: true,
+          lastRegisteredToken: 'fcm-token-to-remove',
+          deleteOverride: (path, {body, useAuth = false}) async {
+            capturedPath = path;
+            capturedBody = body;
+            capturedUseAuth = useAuth;
+            return http.Response('{"unregistered":true}', 200);
+          },
+        );
 
-      await fcm.unregisterFromBackend();
+        await fcm.unregisterFromBackend();
 
-      expect(capturedPath, equals('/api/notifications/device-tokens'));
-      expect(capturedUseAuth, isTrue);
-      expect(capturedBody, equals({'token': 'fcm-token-to-remove'}));
-      expect(fcm.lastRegisteredToken, isNull);
-    });
+        expect(capturedPath, equals('/api/notifications/device-tokens'));
+        expect(capturedUseAuth, isTrue);
+        expect(capturedBody, equals({'token': 'fcm-token-to-remove'}));
+        expect(fcm.lastRegisteredToken, isNull);
+      },
+    );
 
-    test('unregisterFromBackend swallows errors and still clears local token', () async {
-      fcm.configureForTesting(
-        ready: true,
-        initialized: true,
-        lastRegisteredToken: 'fcm-token-fail',
-        deleteOverride: (path, {body, useAuth = false}) async {
-          throw Exception('network offline');
-        },
-      );
+    test(
+      'unregisterFromBackend swallows errors and still clears local token',
+      () async {
+        fcm.configureForTesting(
+          ready: true,
+          initialized: true,
+          lastRegisteredToken: 'fcm-token-fail',
+          deleteOverride: (path, {body, useAuth = false}) async {
+            throw Exception('network offline');
+          },
+        );
 
-      await fcm.unregisterFromBackend();
-      expect(fcm.lastRegisteredToken, isNull);
-    });
+        await fcm.unregisterFromBackend();
+        expect(fcm.lastRegisteredToken, isNull);
+      },
+    );
 
-    test('clearLocalToken clears token and pending order without network calls', () async {
-      var deleteCalled = false;
+    test(
+      'clearLocalToken clears token and pending order without network calls',
+      () async {
+        var deleteCalled = false;
 
-      fcm.configureForTesting(
-        ready: true,
-        initialized: true,
-        lastRegisteredToken: 'fcm-token-expired',
-        pendingOrderId: 'ord-stale',
-        deleteOverride: (path, {body, useAuth = false}) async {
-          deleteCalled = true;
-          return http.Response('{}', 200);
-        },
-      );
+        fcm.configureForTesting(
+          ready: true,
+          initialized: true,
+          lastRegisteredToken: 'fcm-token-expired',
+          pendingOrderId: 'ord-stale',
+          deleteOverride: (path, {body, useAuth = false}) async {
+            deleteCalled = true;
+            return http.Response('{}', 200);
+          },
+        );
 
-      fcm.clearLocalToken();
-      await fcm.unregisterFromBackend();
+        fcm.clearLocalToken();
+        await fcm.unregisterFromBackend();
 
-      expect(deleteCalled, isFalse);
-      expect(fcm.lastRegisteredToken, isNull);
-      expect(fcm.pendingOrderId, isNull);
-    });
+        expect(deleteCalled, isFalse);
+        expect(fcm.lastRegisteredToken, isNull);
+        expect(fcm.pendingOrderId, isNull);
+      },
+    );
   });
 }

@@ -15,6 +15,7 @@ import '../widgets/bottom_nav_bar.dart';
 import '../widgets/fastgo_ui.dart';
 import '../widgets/auth_gate.dart';
 import '../widgets/legal_sheets.dart';
+import '../widgets/join_prompt.dart';
 import 'addresses_screen.dart';
 import 'saved_stores_screen.dart';
 
@@ -140,9 +141,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) setState(() => _deletingAccount = false);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-        ),
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     }
   }
@@ -211,154 +210,156 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 14),
                       FastGoPrimaryButton(
                         label: 'Iniciar sesión o registrarse',
-                        onPressed: () =>
-                            context.read<AuthProvider>().exitGuestMode(),
+                        onPressed: () => JoinPrompt.show(context),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 22),
               ] else ...[
-              Selector<AuthProvider, Map<String, dynamic>?>(
-                selector: (_, auth) => auth.user,
-                builder: (context, user, _) {
-                  final firstName =
-                      (user?['first_name'] as String?)?.trim() ?? '';
-                  final lastName =
-                      (user?['last_name'] as String?)?.trim() ?? '';
-                  final fullName = '$firstName $lastName'.trim();
-                  final email = (user?['email'] as String?)?.trim();
-                  final phone = (user?['phone_e164'] as String?)?.trim();
-                  final photoUrl = (user?['photo_url'] as String?)?.trim();
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.line,
-                        ),
-                        child: Container(
-                          clipBehavior: Clip.antiAlias,
-                          alignment: Alignment.center,
+                Selector<AuthProvider, Map<String, dynamic>?>(
+                  selector: (_, auth) => auth.user,
+                  builder: (context, user, _) {
+                    final firstName =
+                        (user?['first_name'] as String?)?.trim() ?? '';
+                    final lastName =
+                        (user?['last_name'] as String?)?.trim() ?? '';
+                    final fullName = '$firstName $lastName'.trim();
+                    final email = (user?['email'] as String?)?.trim();
+                    final phone = (user?['phone_e164'] as String?)?.trim();
+                    final photoUrl = (user?['photo_url'] as String?)?.trim();
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          padding: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: colors.accent.withValues(alpha: .065),
+                            color: colors.line,
                           ),
-                          child: photoUrl != null && photoUrl.isNotEmpty
-                              ? FastGoImage(
-                                  url: photoUrl,
-                                  width: 60,
-                                  height: 60,
-                                  borderRadius: BorderRadius.zero,
-                                  semanticLabel: fullName.isEmpty
-                                      ? 'Tu foto'
-                                      : fullName,
-                                )
-                              : Text(
-                                  fullName.isEmpty
-                                      ? 'F'
-                                      : FastGoUi.initials(fullName),
-                                  style: FastGoType.shopDisplay(
-                                    24,
-                                    color: colors.accentText,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              fullName.isEmpty ? 'Tu cuenta' : fullName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: FastGoType.shopDisplay(
-                                23,
-                                color: colors.text,
-                                height: 1.15,
-                              ),
+                          child: Container(
+                            clipBehavior: Clip.antiAlias,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: colors.accent.withValues(alpha: .065),
                             ),
-                            for (final line in [email, phone])
-                              if (line != null && line.isNotEmpty) ...[
-                                const SizedBox(height: 3),
-                                Text(
-                                  line,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: FastGoType.text(
-                                    13,
-                                    tabular: true,
-                                    color: colors.textSecondary,
+                            child: photoUrl != null && photoUrl.isNotEmpty
+                                ? FastGoImage(
+                                    url: photoUrl,
+                                    width: 60,
+                                    height: 60,
+                                    borderRadius: BorderRadius.zero,
+                                    semanticLabel: fullName.isEmpty
+                                        ? 'Tu foto'
+                                        : fullName,
+                                  )
+                                : Text(
+                                    fullName.isEmpty
+                                        ? 'F'
+                                        : FastGoUi.initials(fullName),
+                                    style: FastGoType.shopDisplay(
+                                      24,
+                                      color: colors.accentText,
+                                    ),
                                   ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                fullName.isEmpty ? 'Tu cuenta' : fullName,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: FastGoType.shopDisplay(
+                                  23,
+                                  color: colors.text,
+                                  height: 1.15,
                                 ),
-                              ],
-                          ],
+                              ),
+                              for (final line in [email, phone])
+                                if (line != null && line.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    line,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: FastGoType.text(
+                                      13,
+                                      tabular: true,
+                                      color: colors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              if (points != null) ...[
-                const SizedBox(height: 18),
-                _LoyaltySummary(points: '$points', tier: tier?.toString()),
-              ],
-              const SizedBox(height: 24),
-              _Section(
-                title: 'Tus servicios',
-                rows: [
-                  _Row(
-                    icon: LucideIcons.mapPin,
-                    label: 'Direcciones',
-                    subtitle: 'Lugares de entrega',
-                    value: _addressCount == null
-                        ? null
-                        : _addressCount == 0
-                        ? 'Agregar'
-                        : _addressCount == 1
-                        ? '1 guardada'
-                        : '$_addressCount guardadas',
-                    highlight: _addressCount == 0,
-                    onTap: _openAddresses,
-                  ),
-                  Selector<OrdersProvider, int>(
-                    selector: (_, orders) => orders.active.length,
-                    builder: (context, activeOrders, _) => _Row(
-                      icon: LucideIcons.receiptText,
-                      label: 'Mis pedidos',
-                      subtitle: 'Seguimiento e historial',
-                      value: activeOrders > 0 ? '$activeOrders en curso' : null,
-                      highlight: activeOrders > 0,
-                      onTap: () =>
-                          context.read<ShellNavigation>().goTo(NavItem.orders),
-                    ),
-                  ),
-                  Selector<FavoritesProvider, int?>(
-                    selector: (_, favorites) => favorites.loaded
-                        ? favorites.favoriteStoreIds.length
-                        : null,
-                    builder: (context, count, _) => _Row(
-                      icon: LucideIcons.heart,
-                      label: 'Tiendas guardadas',
-                      subtitle: 'Tus favoritos',
-                      value: count == null ? null : '$count',
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SavedStoresScreen(),
-                        ),
-                      ),
-                    ),
-                  ),
+                      ],
+                    );
+                  },
+                ),
+                if (points != null) ...[
+                  const SizedBox(height: 18),
+                  _LoyaltySummary(points: '$points', tier: tier?.toString()),
                 ],
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 24),
+                _Section(
+                  title: 'Tus servicios',
+                  rows: [
+                    _Row(
+                      icon: LucideIcons.mapPin,
+                      label: 'Direcciones',
+                      subtitle: 'Lugares de entrega',
+                      value: _addressCount == null
+                          ? null
+                          : _addressCount == 0
+                          ? 'Agregar'
+                          : _addressCount == 1
+                          ? '1 guardada'
+                          : '$_addressCount guardadas',
+                      highlight: _addressCount == 0,
+                      onTap: _openAddresses,
+                    ),
+                    Selector<OrdersProvider, int>(
+                      selector: (_, orders) => orders.active.length,
+                      builder: (context, activeOrders, _) => _Row(
+                        icon: LucideIcons.receiptText,
+                        label: 'Mis pedidos',
+                        subtitle: 'Seguimiento e historial',
+                        value: activeOrders > 0
+                            ? '$activeOrders en curso'
+                            : null,
+                        highlight: activeOrders > 0,
+                        onTap: () => context.read<ShellNavigation>().goTo(
+                          NavItem.orders,
+                        ),
+                      ),
+                    ),
+                    Selector<FavoritesProvider, int?>(
+                      selector: (_, favorites) => favorites.loaded
+                          ? favorites.favoriteStoreIds.length
+                          : null,
+                      builder: (context, count, _) => _Row(
+                        icon: LucideIcons.heart,
+                        label: 'Tiendas guardadas',
+                        subtitle: 'Tus favoritos',
+                        value: count == null ? null : '$count',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SavedStoresScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
               ],
               _Section(
                 title: 'Información legal y soporte',
@@ -391,11 +392,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     child: Row(
                       children: [
-                        Icon(
-                          LucideIcons.logOut,
-                          size: 21,
-                          color: colors.text,
-                        ),
+                        Icon(LucideIcons.logOut, size: 21, color: colors.text),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Text(

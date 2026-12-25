@@ -46,3 +46,9 @@ Every photo was cropped and graded with the same script (`tool/photos/grade.py`)
 ## Category reference pictograms
 
 The four \`category_reference_*.webp\` assets are small crops of the customer-provided design reference (69 × 69 px), used solely as category illustrations. They are not product or store photographs. Replace with the original higher-resolution artwork when available.
+
+## Animations
+
+| File | Author | Source | License |
+| --- | --- | --- | --- |
+| `assets/animations/welcome_gift.json` | Muhammad Muhib ("Register User", recolored to FastGo orange) | https://lottiefiles.com/free-animation/register-user-kDsF405Lvt | [Lottie Simple License](https://lottiefiles.com/page/license) |

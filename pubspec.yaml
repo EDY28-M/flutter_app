@@ -91,6 +91,7 @@ flutter:
     - public/
     - assets/photos/
     - assets/brand/
+    - assets/brand/welcome/
     - assets/animations/
 
   # An image asset can refer to one or more resolution-specific "variants", see

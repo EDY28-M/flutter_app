@@ -454,7 +454,8 @@ class _StoreHeader extends StatelessWidget {
                           onPressed: () async {
                             if (!requireCustomerAuth(
                               context,
-                              reason: 'Inicia sesión para guardar tus tiendas favoritas.',
+                              reason:
+                                  'Inicia sesión para guardar tus tiendas favoritas.',
                             )) {
                               return;
                             }

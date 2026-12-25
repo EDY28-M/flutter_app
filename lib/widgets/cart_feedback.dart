@@ -22,7 +22,8 @@ Future<bool> addProductToCartWithFeedback(
 }) async {
   if (!requireCustomerAuth(
     context,
-    reason: 'Inicia sesión para agregar productos a tu carrito y hacer tu pedido.',
+    reason:
+        'Inicia sesión para agregar productos a tu carrito y hacer tu pedido.',
   )) {
     return false;
   }

@@ -83,11 +83,7 @@ class RiderHomeScreen extends StatelessWidget {
               ),
             ),
             const Positioned.fill(child: _BottomArea()),
-            const Positioned(
-              top: 0,
-              left: 0,
-              child: _RiderGpsPromptListener(),
-            ),
+            const Positioned(top: 0, left: 0, child: _RiderGpsPromptListener()),
             const Positioned(
               top: 0,
               left: 0,
@@ -2255,9 +2251,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     } catch (e) {
       if (mounted) setState(() => _deleting = false);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-        ),
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     }
   }

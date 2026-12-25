@@ -8,10 +8,7 @@ import 'package:flutter_application/screens/orders_screen.dart';
 
 void main() {
   Widget wrap(Widget child) {
-    return MaterialApp(
-      theme: AppTheme.light(),
-      home: child,
-    );
+    return MaterialApp(theme: AppTheme.light(), home: child);
   }
 
   group('OrderDetailScreen Live Dispatch Pass layout', () {

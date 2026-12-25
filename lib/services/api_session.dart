@@ -56,12 +56,8 @@ class ApiSession {
   /// remain readable after unlock, and `encryptedSharedPreferences` on Android
   /// so sessions survive APK upgrades with the same signing key.
   static const FlutterSecureStorage secureStorage = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock,
-    ),
-    aOptions: AndroidOptions(
-      encryptedSharedPreferences: true,
-    ),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
   static final http.Client _http = http.Client();

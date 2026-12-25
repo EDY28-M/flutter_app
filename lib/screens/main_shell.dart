@@ -10,12 +10,12 @@ import '../widgets/cart_summary_bar.dart';
 import '../widgets/auth_gate.dart';
 import '../core/fastgo_colors.dart';
 import '../widgets/fastgo_ui.dart';
+import '../widgets/join_prompt.dart';
 import 'cart_screen.dart';
 import 'home_screen.dart';
 import 'offers_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
-import 'welcome_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -46,6 +46,8 @@ class _MainShellState extends State<MainShell> {
       if (context.read<AuthProvider>().isLoggedIn) {
         context.read<CartProvider>().loadMyCarts();
         context.read<FavoritesProvider>().load();
+      } else {
+        JoinPrompt.maybeShowOnLaunch(context);
       }
     });
     _shellNav.addListener(_onTabChanged);
@@ -80,11 +82,6 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final canBrowse = context.select<AuthProvider, bool>(
-      (auth) => auth.canBrowseCatalog,
-    );
-    if (!canBrowse) return const WelcomeScreen();
-
     final current = context.select<ShellNavigation, NavItem>(
       (nav) => nav.current,
     );

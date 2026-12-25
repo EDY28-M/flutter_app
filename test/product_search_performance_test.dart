@@ -70,7 +70,11 @@ void main() {
         );
       };
 
-      final t1 = FastGoType.text(14, weight: FontWeight.w600, color: Colors.red);
+      final t1 = FastGoType.text(
+        14,
+        weight: FontWeight.w600,
+        color: Colors.red,
+      );
       final t2 = FastGoType.text(
         18,
         weight: FontWeight.w600,
@@ -117,7 +121,10 @@ void main() {
         SearchText.normalize('áàäâ éèëê íìïî óòöô úùüû ñ'),
         'aaaa eeee iiii oooo uuuu n',
       );
-      expect(SearchText.normalize('\t\n  Pollo\u00A0a  la\nBrasa  '), 'pollo a la brasa');
+      expect(
+        SearchText.normalize('\t\n  Pollo\u00A0a  la\nBrasa  '),
+        'pollo a la brasa',
+      );
       // NFD decomposed accents (e.g. from iOS keyboards).
       expect(SearchText.normalize('Cafe\u0301'), 'cafe');
       expect(SearchText.normalize('   '), '');

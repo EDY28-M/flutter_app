@@ -24,6 +24,7 @@ import '../widgets/live_route_preview.dart';
 import '../widgets/order_review_card.dart';
 import '../widgets/fastgo_ui.dart';
 import '../widgets/order_route_strip.dart';
+import '../widgets/join_prompt.dart';
 import 'store_catalog_screen.dart';
 
 Color _statusInk(BuildContext context, String status) {
@@ -191,7 +192,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
         bottom: false,
         child: isGuest
             ? Padding(
-                padding: EdgeInsets.fromLTRB(padding.left, 20, padding.right, 24),
+                padding: EdgeInsets.fromLTRB(
+                  padding.left,
+                  20,
+                  padding.right,
+                  24,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -217,96 +223,108 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     const SizedBox(height: 22),
                     FastGoPrimaryButton(
                       label: 'Iniciar sesión',
-                      onPressed: () => auth!.exitGuestMode(),
+                      onPressed: () => JoinPrompt.show(context),
                     ),
                     const Spacer(),
                   ],
                 ),
               )
             : Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (Navigator.canPop(context))
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  padding.left - 4,
-                  4,
-                  padding.right,
-                  0,
-                ),
-                child: const Align(
-                  alignment: Alignment.centerLeft,
-                  child: FastGoBackButton(),
-                ),
-              )
-            else
-              const SizedBox(height: 20),
-            Padding(
-              padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 14),
-              child: const FastGoPageTitle('Pedidos', size: 28),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 4),
-              child: Selector<OrdersProvider, int>(
-                selector: (_, p) => p.active.length,
-                builder: (_, activeCount, _) => _OrdersSegmentedTabs(
-                  selected: _tab,
-                  activeCount: activeCount,
-                  onChanged: (i) => setState(() => _tab = i),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Selector<OrdersProvider, bool>(
-                selector: (_, p) => p.isLoading && !p.hasLoaded,
-                builder: (context, showInitialLoader, _) {
-                  if (showInitialLoader) return const FastGoLoading();
-                  Future<void> onRefresh() =>
-                      context.read<OrdersProvider>().load(silent: true);
-                  return IndexedStack(
-                    index: _tab,
-                    children: [
-                      TickerMode(
-                        enabled: _tab == 0,
-                        child: _ActiveOrdersTab(
-                          key: const ValueKey('active_tab'),
-                          onRefresh: onRefresh,
-                          onVerHistorial: () => setState(() => _tab = 1),
-                        ),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (Navigator.canPop(context))
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        padding.left - 4,
+                        4,
+                        padding.right,
+                        0,
                       ),
-                      TickerMode(
-                        enabled: _tab == 1,
-                        child:
-                            Selector<
-                              OrdersProvider,
-                              ({
-                                List<Map<String, dynamic>> history,
-                                String? lastError,
-                              })
-                            >(
-                              key: const ValueKey('history'),
-                              selector: (_, p) =>
-                                  (history: p.history, lastError: p.lastError),
-                              builder: (_, data, _) => _OrdersList(
-                                orders: data.history,
-                                lastError: data.lastError,
-                                emptyTitle: 'Aún no hay pedidos',
-                                emptyMessage:
-                                    'Tus pedidos entregados y cancelados aparecerán aquí.',
+                      child: const Align(
+                        alignment: Alignment.centerLeft,
+                        child: FastGoBackButton(),
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 20),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding.left,
+                      0,
+                      padding.right,
+                      14,
+                    ),
+                    child: const FastGoPageTitle('Pedidos', size: 28),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding.left,
+                      0,
+                      padding.right,
+                      4,
+                    ),
+                    child: Selector<OrdersProvider, int>(
+                      selector: (_, p) => p.active.length,
+                      builder: (_, activeCount, _) => _OrdersSegmentedTabs(
+                        selected: _tab,
+                        activeCount: activeCount,
+                        onChanged: (i) => setState(() => _tab = i),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Selector<OrdersProvider, bool>(
+                      selector: (_, p) => p.isLoading && !p.hasLoaded,
+                      builder: (context, showInitialLoader, _) {
+                        if (showInitialLoader) return const FastGoLoading();
+                        Future<void> onRefresh() =>
+                            context.read<OrdersProvider>().load(silent: true);
+                        return IndexedStack(
+                          index: _tab,
+                          children: [
+                            TickerMode(
+                              enabled: _tab == 0,
+                              child: _ActiveOrdersTab(
+                                key: const ValueKey('active_tab'),
                                 onRefresh: onRefresh,
-                                itemBuilder: (order) =>
-                                    _HistoryRow(order: order),
-                                spacing: 0,
+                                onVerHistorial: () => setState(() => _tab = 1),
                               ),
                             ),
-                      ),
-                    ],
-                  );
-                },
+                            TickerMode(
+                              enabled: _tab == 1,
+                              child:
+                                  Selector<
+                                    OrdersProvider,
+                                    ({
+                                      List<Map<String, dynamic>> history,
+                                      String? lastError,
+                                    })
+                                  >(
+                                    key: const ValueKey('history'),
+                                    selector: (_, p) => (
+                                      history: p.history,
+                                      lastError: p.lastError,
+                                    ),
+                                    builder: (_, data, _) => _OrdersList(
+                                      orders: data.history,
+                                      lastError: data.lastError,
+                                      emptyTitle: 'Aún no hay pedidos',
+                                      emptyMessage:
+                                          'Tus pedidos entregados y cancelados aparecerán aquí.',
+                                      onRefresh: onRefresh,
+                                      itemBuilder: (order) =>
+                                          _HistoryRow(order: order),
+                                      spacing: 0,
+                                    ),
+                                  ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -2073,9 +2091,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
         decoration: BoxDecoration(
           color: colors.surfaceRaised,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: colors.line,
-          ),
+          border: Border.all(color: colors.line),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

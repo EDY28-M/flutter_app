@@ -259,7 +259,10 @@ class AuthService {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
-        ApiClient.extractErrorMessage(response.body, 'No se pudo guardar tu nombre'),
+        ApiClient.extractErrorMessage(
+          response.body,
+          'No se pudo guardar tu nombre',
+        ),
       );
     }
     final current = await user;

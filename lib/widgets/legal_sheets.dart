@@ -95,7 +95,10 @@ class LegalSheets {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: FastGoType.shopDisplay(22, color: colors.text)),
+                Text(
+                  title,
+                  style: FastGoType.shopDisplay(22, color: colors.text),
+                ),
                 const SizedBox(height: 14),
                 Text(
                   body,
@@ -163,11 +166,13 @@ class LegalSheets {
 
 /// Shared clickable Terms & Privacy footer used across login screens.
 class LegalLinksText extends StatefulWidget {
+  final bool compact;
   final Color linkColor;
   final Color textColor;
 
   const LegalLinksText({
     super.key,
+    this.compact = false,
     this.linkColor = const Color(0xFFC23A0B),
     this.textColor = const Color(0xFF655A54),
   });
@@ -193,25 +198,39 @@ class _LegalLinksTextState extends State<LegalLinksText> {
   Widget build(BuildContext context) {
     return Text.rich(
       TextSpan(
-        style: FastGoType.publicSans(color: widget.textColor, fontSize: 12),
+        style: FastGoType.text(12, color: widget.textColor, height: 1.45),
         children: [
-          const TextSpan(text: 'Al continuar, aceptas nuestros '),
           TextSpan(
-            text: 'Términos y Condiciones',
-            style: FastGoType.publicSans(
-              color: widget.linkColor,
-              fontSize: 12,
+            text: widget.compact
+                ? 'Al continuar, aceptas: '
+                : 'Al continuar, aceptas nuestros ',
+          ),
+          TextSpan(
+            text: widget.compact ? 'Términos' : 'Términos y Condiciones',
+            style: FastGoType.text(
+              12,
+              weight: FontWeight.w600,
+              color: widget.compact ? widget.textColor : widget.linkColor,
+              height: 1.45,
               decoration: TextDecoration.underline,
+              decorationColor:
+                  (widget.compact ? widget.textColor : widget.linkColor)
+                      .withValues(alpha: 0.55),
             ),
             recognizer: _termsRecognizer,
           ),
-          const TextSpan(text: ' y nuestra '),
+          TextSpan(text: widget.compact ? ' y ' : ' y nuestra '),
           TextSpan(
-            text: 'Política de Privacidad',
-            style: FastGoType.publicSans(
-              color: widget.linkColor,
-              fontSize: 12,
+            text: widget.compact ? 'Privacidad' : 'Política de Privacidad',
+            style: FastGoType.text(
+              12,
+              weight: FontWeight.w600,
+              color: widget.compact ? widget.textColor : widget.linkColor,
+              height: 1.45,
               decoration: TextDecoration.underline,
+              decorationColor:
+                  (widget.compact ? widget.textColor : widget.linkColor)
+                      .withValues(alpha: 0.55),
             ),
             recognizer: _privacyRecognizer,
           ),
