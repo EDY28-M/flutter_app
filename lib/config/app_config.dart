@@ -119,4 +119,21 @@ class AppConfig {
 
     return trimmed;
   }
+
+  /// Thumbnail of an uploaded photo at least [pixels] wide, in the sizes
+  /// BackendAdminweb renders. Larger needs and external photos keep [url].
+  static String thumbnailUrl(String url, int pixels) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || pixels > 640 || !uri.path.startsWith('/uploads/')) {
+      return url;
+    }
+    return uri
+        .replace(
+          queryParameters: {
+            ...uri.queryParameters,
+            'w': pixels <= 320 ? '320' : '640',
+          },
+        )
+        .toString();
+  }
 }

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
 import 'api_client.dart';
+import 'home_feed_cache.dart';
 import 'search_index_service.dart';
 
 /// Cached response wrapper: remembers when it was stored so [StoreService]
@@ -269,6 +271,26 @@ class StoreService {
         'No se pudieron cargar las ofertas',
       );
     });
+  }
+
+  /// Everything the home screen shows, stored on disk for the next launch.
+  static Future<HomeFeed> getHomeFeed({bool forceRefresh = false}) async {
+    var complete = true;
+    // Posters are extra: an offers failure must not hide the catalog.
+    List<Map<String, dynamic>> withoutOffers(Object _) {
+      complete = false;
+      return [];
+    }
+
+    final feed = await Future.wait([
+      getCategories(forceRefresh: forceRefresh),
+      getPopularProducts(perStore: 15, forceRefresh: forceRefresh),
+      getPopularStores(forceRefresh: forceRefresh),
+      getOffers(forceRefresh: forceRefresh).catchError(withoutOffers),
+      getOffersSummary(forceRefresh: forceRefresh).catchError(withoutOffers),
+    ]);
+    if (complete) unawaited(HomeFeedCache.save(feed));
+    return feed;
   }
 
   static List<Map<String, dynamic>>? peekSearchCache(

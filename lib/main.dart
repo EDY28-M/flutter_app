@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -13,17 +15,19 @@ import 'providers/rider_session_provider.dart';
 import 'providers/shell_navigation.dart';
 import 'screens/splash_screen.dart';
 import 'services/fcm_service.dart';
+import 'services/home_feed_cache.dart';
+import 'services/store_service.dart';
 
 export 'core/app_navigator.dart' show appNavigatorKey;
 
-void main() async {
+void main() {
   LucideIcons.forceCompileTimeTreeShaking();
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await FCMService.instance.initialize().timeout(const Duration(seconds: 5));
-  } catch (e) {
-    debugPrint('FCMService startup initialization skipped: $e');
-  }
+  // Nothing here may delay the first frame: push setup, the stored home feed
+  // and its refresh all run while the splash is on screen.
+  unawaited(FCMService.instance.initialize());
+  unawaited(HomeFeedCache.restore());
+  StoreService.getHomeFeed().ignore();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

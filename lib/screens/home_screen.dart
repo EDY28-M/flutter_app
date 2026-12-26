@@ -8,6 +8,7 @@ import '../core/fastgo_colors.dart';
 import '../core/product_pricing.dart';
 import '../providers/auth_provider.dart';
 import '../services/address_service.dart';
+import '../services/home_feed_cache.dart';
 import '../services/search_index_service.dart';
 import '../services/store_service.dart';
 import '../widgets/discount_badge.dart';
@@ -109,6 +110,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     AddressService.changes.addListener(_refreshAddress);
+    final stored = HomeFeedCache.feed;
+    if (stored != null) _applyFeed(stored);
     _load();
   }
 
@@ -149,10 +152,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load({bool forceRefresh = false}) async {
-    // Cache hit (the common case: coming back to this tab, or reopening
-    // the app) resolves instantly, so this spinner only really shows on
-    // the very first load or when the connection is slow.
-    if (mounted) {
+    // Content already on screen stays there while it refreshes; the spinner is
+    // only for a first launch with nothing stored.
+    if (_loading || _error != null) {
       setState(() {
         _loading = true;
         _error = null;
@@ -162,62 +164,58 @@ class _HomeScreenState extends State<HomeScreen> {
     // the catalog.
     _refreshAddress();
     try {
-      final result = await Future.wait([
-        StoreService.getCategories(forceRefresh: forceRefresh),
-        StoreService.getPopularProducts(
-          perStore: 15,
-          forceRefresh: forceRefresh,
-        ),
-        StoreService.getPopularStores(forceRefresh: forceRefresh),
-        // Posters are extra: an offers failure must not hide the catalog.
-        StoreService.getOffers(
-          forceRefresh: forceRefresh,
-        ).catchError((_) => <Map<String, dynamic>>[]),
-        StoreService.getOffersSummary(
-          forceRefresh: forceRefresh,
-        ).catchError((_) => <Map<String, dynamic>>[]),
-      ]);
+      final feed = await StoreService.getHomeFeed(forceRefresh: forceRefresh);
       if (!mounted) return;
-      final allDirectory =
-          result[2].isNotEmpty &&
-          result[2].every((s) => s['directory_only'] == true);
-      final nextPopularProducts = !allDirectory
-          ? result[1]
-          : [
-              for (final store in result[2])
-                for (final product
-                    in (store['preview_products'] as List? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  {
-                    ...product,
-                    'store_name': store['name'],
-                    'store_id': store['id'],
-                    'directory_store': store,
-                  },
-            ];
-      final nextStoreGroups = _buildStoreGroups(nextPopularProducts);
-      setState(() {
-        _categories = result[0];
-        _popularProducts = nextPopularProducts;
-        _cachedStoreGroups = nextStoreGroups;
-        _offers = allDirectory ? const [] : result[3];
-        _offerStores = allDirectory
-            ? const []
-            : HomeStoreOffers.resolve(summary: result[4], offers: _offers);
-        _offersSummary = HomeOffersSummary.fromStores(_offerStores);
-        _stores = result[2];
-        _loading = false;
-      });
-      if (!allDirectory) {
+      setState(() => _applyFeed(feed));
+      if (!_isDirectoryOnly) {
         unawaited(SearchIndexService.warmUp(forceRefresh: forceRefresh));
       }
     } catch (_) {
       if (!mounted) return;
+      if (!_loading) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sin conexión. Te mostramos lo último guardado.'),
+          ),
+        );
+        return;
+      }
       setState(() {
         _loading = false;
         _error = 'No pudimos cargar el contenido. Revisa tu conexión.';
       });
     }
+  }
+
+  bool get _isDirectoryOnly =>
+      _stores.isNotEmpty && _stores.every((s) => s['directory_only'] == true);
+
+  void _applyFeed(HomeFeed feed) {
+    final [categories, products, stores, offers, summary] = feed;
+    _stores = stores;
+    final allDirectory = _isDirectoryOnly;
+    _categories = categories;
+    _popularProducts = !allDirectory
+        ? products
+        : [
+            for (final store in stores)
+              for (final product
+                  in (store['preview_products'] as List? ?? const [])
+                      .whereType<Map<String, dynamic>>())
+                {
+                  ...product,
+                  'store_name': store['name'],
+                  'store_id': store['id'],
+                  'directory_store': store,
+                },
+          ];
+    _cachedStoreGroups = _buildStoreGroups(_popularProducts);
+    _offers = allDirectory ? const [] : offers;
+    _offerStores = allDirectory
+        ? const []
+        : HomeStoreOffers.resolve(summary: summary, offers: _offers);
+    _offersSummary = HomeOffersSummary.fromStores(_offerStores);
+    _loading = false;
   }
 
   /// Groups [products] by store ID (falling back to store name when absent) in
@@ -381,8 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final firstName = context.select<AuthProvider, String?>(
       (auth) => (auth.user?['first_name'] as String?)?.trim(),
     );
-    final isDirectoryOnly =
-        _stores.isNotEmpty && _stores.every((s) => s['directory_only'] == true);
+    final isDirectoryOnly = _isDirectoryOnly;
     final pad = const EdgeInsets.symmetric(horizontal: 16);
     final textScale = MediaQuery.textScalerOf(
       context,

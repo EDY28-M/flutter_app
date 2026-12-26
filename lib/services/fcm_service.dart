@@ -65,6 +65,7 @@ class FCMService {
   bool _ready = false;
   String? _lastRegisteredToken;
   String? _pendingOrderId;
+  Future<void>? _initFuture;
   Future<void>? _syncInFlight;
 
   StreamSubscription<RemoteMessage>? _onMessageSub;
@@ -108,10 +109,13 @@ class FCMService {
   /// Never throws: if `GoogleService-Info.plist` is missing on iOS or the app
   /// is running under `flutter test`/web, push notifications degrade cleanly
   /// to a disabled state.
-  Future<void> initialize() async {
-    if (_initialized) return;
+  Future<void> initialize() {
+    if (_initialized) return _initFuture ?? Future.value();
     _initialized = true;
+    return _initFuture = _initialize();
+  }
 
+  Future<void> _initialize() async {
     if (kIsWeb || _isFlutterTestEnvironment()) {
       _ready = false;
       return;
@@ -165,8 +169,10 @@ class FCMService {
 
       final initialMessage = await FirebaseMessaging.instance
           .getInitialMessage();
+      // Launch taps are queued, not opened: the splash replaces whatever route
+      // is on top. [syncTokenWithBackend] opens them once the shell is up.
       if (initialMessage != null) {
-        await _handleNotificationOpen(initialMessage);
+        _pendingOrderId = extractOrderId(initialMessage.data);
       } else {
         final launchDetails = await _localNotifications
             .getNotificationAppLaunchDetails();
@@ -174,7 +180,7 @@ class FCMService {
         if (launchDetails?.didNotificationLaunchApp == true &&
             payload != null &&
             payload.trim().isNotEmpty) {
-          await _openOrder(payload);
+          _pendingOrderId = payload.trim();
         }
       }
 
@@ -201,6 +207,7 @@ class FCMService {
   }
 
   Future<void> _doSyncTokenWithBackend() async {
+    await _initFuture;
     if (!_ready) return;
 
     await _flushPendingNavigation();
@@ -501,6 +508,7 @@ class FCMService {
     _initialized = initialized;
     _lastRegisteredToken = lastRegisteredToken;
     _pendingOrderId = pendingOrderId;
+    _initFuture = null;
     _syncInFlight = null;
 
     _postOverride = postOverride;

@@ -726,7 +726,10 @@ class FastGoImage extends StatelessWidget {
             )
           : hasImage
           ? CachedNetworkImage(
-              imageUrl: resolvedUrl!,
+              imageUrl: AppConfig.thumbnailUrl(
+                resolvedUrl!,
+                math.max(memW, memH ?? 0),
+              ),
               width: width,
               height: height,
               memCacheWidth: decodeWidth,
